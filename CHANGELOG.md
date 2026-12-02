@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.4 (2 Dec 2026)
+
+### Fixed
+- A window that opens with its title bar under the dock (Snipping Tool opening a snip from its notification, apps restoring an old position) is moved just below the dock, so it can be moved and closed. Only when it appears: a window you drag there yourself stays put. Maximised and full-screen windows are never moved.
+
 ## 0.3.3 (2 Dec 2026)
 
 ### New

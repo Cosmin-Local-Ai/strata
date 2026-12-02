@@ -315,6 +315,7 @@ pub fn run() {
                 if first { let _ = std::fs::write(&marker, b"1"); }
             }
             gamemode::install_foreground_hook();
+            shell::unclip::install();
             let h = app.handle().clone();
             gamemode::start(settings.yield_apps.clone(), settings.yield_for_steam_games, move |st| {
                 let st = st.clone();
