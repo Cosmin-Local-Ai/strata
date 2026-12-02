@@ -23,7 +23,8 @@
     <line x1={x(last[0])} y1={y(last[1])} x2={x(end)} y2={y(projected)} class="proj" />
     <line x1={x(now)} x2={x(now)} y1={6} y2={H - 14} class="now" />
     <text x={P} y={H - 2} class="lab">{fmt(start)}</text>
-    <text x={x(now)} y={H - 2} text-anchor="middle" class="lab">now</text>
+    <!-- "now" only where it clears the start and reset labels (near either end it wrote over them). -->
+    {#if x(now) > P + 62 && x(now) < W - P - 92}<text x={x(now)} y={H - 2} text-anchor="middle" class="lab">now</text>{/if}
     <text x={W - P} y={H - 2} text-anchor="end" class="lab">reset {fmt(end)}</text>
   </svg>
   <small class:hot={projected >= 100}>{label}: at this pace, {projected >= 100 ? 'you hit the limit before the reset' : `about ${projected}% by the reset`}{points.length < 3 ? ' (more readings arrive every few minutes)' : ''}</small>

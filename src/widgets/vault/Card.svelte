@@ -7,6 +7,7 @@
   import { ArrowLeft, Copy, Download, ExternalLink, Eye, EyeOff, FileUp, HeartPulse, KeyRound, Lock, Paperclip, Pencil, Plus, RefreshCw, Search, Settings2, ShieldAlert, ShieldCheck, Trash2, Upload, User } from '@lucide/svelte'
   import { invoke } from '@tauri-apps/api/core'
   import { ipc } from '../../lib/ipc'
+  import { dataFile } from '../../lib/stores.svelte'
   import type { CardProps } from '../types'
   import { KINDS, kindOf, type Field, type Kind } from './kinds'
   let { item, act }: CardProps = $props()
@@ -61,10 +62,53 @@
     }
   }
 
-  const shown = $derived(entries
+  // Your own order (hold an item, then drag it): ids only, no secrets. Items you haven't placed
+  // follow, A to Z.
+  const orderFile = dataFile<{ ids: string[] }>('vault-order', { ids: [] })
+  const rank = $derived(new Map(orderFile.value.ids.map((id, i) => [id, i])))
+  const byRank = (a: Entry, b: Entry) => (rank.get(a.id) ?? 1e9) - (rank.get(b.id) ?? 1e9) || a.title.localeCompare(b.title)
+  const listed = $derived(entries
     .filter((e) => tab === 'all' || e.kind === tab)
     .filter((e) => !q || `${e.title} ${e.username} ${e.url} ${e.fileName}`.toLowerCase().includes(q.trim().toLowerCase()))
-    .sort((a, b) => a.title.localeCompare(b.title)))
+    .sort(byRank))
+
+  // ---- reorder: hold an item ~1.5 s (a bar fills while you hold), then drag it up or down.
+  const HOLD = 1500
+  let holding = $state<string | null>(null), dragId = $state<string | null>(null), dragOrder = $state<Entry[] | null>(null)
+  const shown = $derived(dragOrder ?? listed)
+  const rows: Record<string, HTMLLIElement> = {}
+  let holdTimer: ReturnType<typeof setTimeout> | undefined, holdStart = { x: 0, y: 0 }
+  function down(e: PointerEvent, it: Entry) {
+    if (e.button !== 0 || (e.target as HTMLElement).closest('button') || listed.length < 2) return
+    const el = e.currentTarget as HTMLElement, pid = e.pointerId
+    holdStart = { x: e.clientX, y: e.clientY }; holding = it.id
+    holdTimer = setTimeout(() => { holding = null; dragId = it.id; dragOrder = [...listed]; el.setPointerCapture(pid) }, HOLD)
+  }
+  function move(e: PointerEvent) {
+    if (holding && Math.hypot(e.clientX - holdStart.x, e.clientY - holdStart.y) > 6) cancelHold()
+    if (!dragId || !dragOrder) return
+    const from = dragOrder.findIndex((x) => x.id === dragId)
+    let to = dragOrder.length - 1
+    for (let i = 0; i < dragOrder.length; i++) {
+      const r = rows[dragOrder[i].id]?.getBoundingClientRect()
+      if (r && e.clientY < r.top + r.height / 2) { to = i; break }
+    }
+    if (to > from && to < dragOrder.length - 1) to--
+    if (to !== from) { const next = [...dragOrder]; const [m] = next.splice(from, 1); next.splice(to, 0, m); dragOrder = next }
+  }
+  function drop() {
+    cancelHold()
+    if (dragId && dragOrder) {
+      // The moved list may be a filtered part (a tab, a search): its items take the places they held
+      // in the full order, in their new sequence.
+      const all = [...entries].sort(byRank).map((x) => x.id)
+      const part = new Set(dragOrder.map((x) => x.id))
+      const seq = dragOrder.map((x) => x.id)
+      orderFile.save({ ids: all.map((id) => (part.has(id) ? seq.shift()! : id)) })
+    }
+    dragId = null; dragOrder = null
+  }
+  function cancelHold() { clearTimeout(holdTimer); holding = null }
   const counts = $derived(Object.fromEntries(KINDS.map((k) => [k.id, entries.filter((e) => e.kind === k.id).length])))
   const hue = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7)
 
@@ -338,7 +382,8 @@
     <ul>
       {#each shown as e (e.id)}
         {@const kd = kindOf(e.kind)}
-        <li>
+        <li bind:this={rows[e.id]} class="it" class:holding={holding === e.id} class:dragging={dragId === e.id} style="--hold:{HOLD}ms"
+            onpointerdown={(ev) => down(ev, e)} onpointermove={move} onpointerup={drop} onpointercancel={drop}>
           <span class="av" style="--h:{hue(e.title)}">{#if e.kind === 'password'}{e.title.slice(0, 1).toUpperCase()}{:else}<kd.icon size={15} />{/if}</span>
           <span class="tx"><strong>{e.title}</strong><small>{e.username || e.fileName || kd.name}</small></span>
           {#if e.username && (e.kind === 'password' || e.kind === 'wifi')}<button class="act" title="Copy {e.kind === 'wifi' ? 'network name' : 'username'}" onclick={() => copy(e, 'username', e.kind === 'wifi' ? 'Network name' : 'Username')}><User size={14} /></button>{/if}
@@ -351,6 +396,7 @@
         <li class="empty">{q ? 'No matches.' : entries.length ? 'Nothing of this type yet.' : 'Nothing saved yet. Press + to add an item, or ⚙ to import from Google, Apple or Vivaldi.'}</li>
       {/each}
     </ul>
+    {#if listed.length > 1}<p class="hint">Hold an item for a moment, then drag it to reorder.</p>{/if}
   {/if}
   {#if toast}<div class="toast">{toast}</div>{/if}
 </div>
@@ -385,6 +431,13 @@
   li { display: flex; align-items: center; gap: 9px; padding: 6px 6px; border-radius: 10px; }
   li:hover { background: var(--surface-hover); }
   li.empty { color: var(--fg-3); font-size: 12px; }
+  li.it { position: relative; touch-action: none; user-select: none; }
+  /* Holding: a bar fills along the bottom; when it's full the row lifts and follows the pointer. */
+  li.holding::after { content: ''; position: absolute; left: 8px; right: 8px; bottom: 2px; height: 2px; border-radius: 1px; background: var(--accent);
+                      transform-origin: left; animation: hold var(--hold) linear forwards; }
+  @keyframes hold { from { transform: scaleX(0); } }
+  li.dragging { background: var(--surface-press); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); cursor: grabbing; z-index: 2; }
+  .hint { margin: 4px 0 0; font-size: 11px; color: var(--fg-3); text-align: center; }
   .av { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; flex: none; font: 700 13px var(--font-display); color: white; background: hsl(var(--h) 55% 42%); }
   .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .tx strong { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

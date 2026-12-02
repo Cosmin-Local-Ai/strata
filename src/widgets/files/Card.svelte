@@ -4,6 +4,7 @@
   // words. Screenshot Capture: screen / window / region, optional text recognition.
   import { Camera, Copy, FolderOpen, Plus, ScanText, Scissors, SquareDashed, AppWindow, Monitor, X } from '@lucide/svelte'
   import { UTILITIES } from './utilities'
+  import { fitAt } from '../../lib/fit'
   import { invoke } from '@tauri-apps/api/core'
   import { iconUrl, ipc } from '../../lib/ipc'
   import { ago } from '../../lib/services.svelte'
@@ -16,6 +17,7 @@
   type E = { path: string; name: string; dir: boolean; size: number; modified: number }
   let entries = $state<E[]>([])
   let err = $state('')
+  let umenu = $state<{ x: number; y: number; u: (typeof UTILITIES)[number] } | null>(null)
   const which = id === 'recently-opened' ? 'recent' : id
   if (id === 'recently-opened' || id === 'downloads' || id === 'screenshots')
     invoke<E[]>('folder_list', { which, limit: id === 'screenshots' ? 12 : 20 }).then((l) => (entries = l)).catch((e) => (err = String(e)))
@@ -97,9 +99,18 @@
   {:else if id === 'quick-utilities'}
     <div class="utils">
       {#each UTILITIES as u}
-        <button onclick={() => { ipc.launch(u.target, u.args).catch((e) => (err = String(e))); close() }} title={u.target}><u.icon size={18} /><span>{u.label}</span></button>
+        <button onclick={() => { ipc.launch(u.target, u.args).catch((e) => (err = String(e))); close() }} title={u.admin ? `${u.target} · right-click: run as administrator` : u.target}
+                oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); umenu = u.admin ? { x: e.clientX, y: e.clientY, u } : null }}><u.icon size={18} /><span>{u.label}</span></button>
       {/each}
     </div>
+    {#if umenu}
+      <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
+      <div class="scrim" onclick={() => (umenu = null)} oncontextmenu={(e) => { e.preventDefault(); umenu = null }}></div>
+      <ul class="umenu" use:fitAt={{ x: umenu.x, y: umenu.y }}>
+        <li><button onclick={() => { ipc.launch(umenu!.u.target, umenu!.u.args).catch((e) => (err = String(e))); close() }}>Open</button></li>
+        <li><button onclick={() => { invoke('launch_admin', { target: umenu!.u.target }).catch((e) => (err = String(e))); close() }}>Run as administrator</button></li>
+      </ul>
+    {/if}
   {:else if id === 'screenshot-capture'}
     <div class="caps">
       <button disabled={busy} onclick={() => cap('screen')}><Monitor size={20} /><span>Screen</span></button>
@@ -137,7 +148,7 @@
 </div>
 
 <style>
-  .fc { width: 360px; padding: 12px; display: flex; flex-direction: column; gap: 8px; max-height: 600px; overflow-y: auto; }
+  .fc { position: relative; width: 360px; padding: 12px; display: flex; flex-direction: column; gap: 8px; max-height: 600px; overflow-y: auto; }
   .hdr { display: flex; justify-content: space-between; align-items: center; font: 600 14px var(--font-display); }
   .hdr button, .link { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--fg-2); padding: 4px 9px; border-radius: 7px; background: var(--surface-press); align-self: flex-start; }
   .hdr button:hover, .link:hover { color: var(--fg); }
@@ -164,6 +175,10 @@
   .snip { display: flex; align-items: center; gap: 8px; padding: 9px 11px; border-radius: 10px; background: var(--surface); font-size: 12.5px; }
   .snip:hover { background: var(--surface-hover); }
   .snip small { margin-left: auto; color: var(--fg-3); }
+  .scrim { position: fixed; inset: 0; z-index: 9; }
+  .umenu { position: absolute; z-index: 10; list-style: none; margin: 0; min-width: 180px; padding: 5px; border-radius: 10px; background: rgba(32, 32, 38, 0.98); border: 1px solid var(--border); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); }
+  .umenu button { width: 100%; text-align: left; padding: 6px 10px; font-size: 12.5px; border-radius: 6px; }
+  .umenu button:hover { background: var(--accent); color: white; }
   .utils { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
   .utils button { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 4px; border-radius: 11px; background: var(--surface); font-size: 11px; text-align: center; }
   .utils button:hover { background: var(--accent); color: white; }

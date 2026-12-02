@@ -70,37 +70,44 @@ async function claude() {
       limits.push({ label: `Weekly · ${l.scope.model.display_name}`, pct: +l.percent, resets: l.resets_at })
   }
   const extra = p.extra_usage ?? p.extra ?? null
-  return { limits, extra }
+  return { limits, extra, top: await topModel(limits) }
+}
+/** The usage API stopped splitting weekly use by model: when it doesn't, Claude Code's own logs on
+ *  this PC say which model did most of this week's work. */
+async function topModel(limits: Limit[]): Promise<string> {
+  const scoped = limits.filter((l) => l.label.startsWith('Weekly · ')).sort((a, b) => b.pct - a.pct)
+  if (scoped[0]) return scoped[0].label.slice(9)
+  const m = await invoke<{ model: string; share: number }[]>('claude_models').catch(() => [])
+  return m[0] ? `${m[0].model} · ${Math.round(m[0].share * 100)}%` : '–'
 }
 
 const claudeUsage: Adapter = {
   title: 'Claude Usage', icon: Sparkles, every: 5 * 60_000,
   async fetch() {
-    const { limits, extra } = await claude()
+    const { limits, extra, top } = await claude()
     const s = limits.find((l) => l.label.startsWith('Session')), w = limits.find((l) => l.label === 'Weekly')
-    const models = limits.filter((l) => l.label.startsWith('Weekly · ')).sort((a, b) => b.pct - a.pct)
     const v = view(limits, 'claude', { open: 'https://claude.ai/settings/usage', note: 'Read from your Claude Code sign-in on this PC.' })
     // Tile: both windows at once, e.g. "67% · 80%" with "5 h 2h 10min · week 44 h".
     v.value = `${Math.round(s?.pct ?? 0)}% · ${Math.round(w?.pct ?? 0)}%`
     v.label = `5 h ${until(s?.resets) || '–'} · week ${until(w?.resets) || '–'}`
+    v.cardNoLabel = true
     v.ring = Math.max(s?.pct ?? 0, w?.pct ?? 0) / 100
-    v.stats = [{ label: 'Most used model', value: models[0]?.label.slice(9) ?? '–' }, { label: 'Extra usage', value: extra ? (extra.is_enabled ? 'On' : 'Off') : '–' }]
+    v.stats = [{ label: 'Most used model', value: top }, { label: 'Extra usage', value: extra ? (extra.is_enabled ? 'On' : 'Off') : '–' }]
     return v
   },
 }
 const claudePlan: Adapter = {
   title: 'Claude Usage (weekly)', icon: Sparkles, every: 15 * 60_000,
   async fetch() {
-    const { limits, extra } = await claude()
+    const { limits, extra, top } = await claude()
     const weekly = limits.find((l) => l.label === 'Weekly')
-    const models = limits.filter((l) => l.label.startsWith('Weekly · ')).sort((a, b) => b.pct - a.pct)
     const v = view(weekly ? [weekly, ...limits.filter((l) => l !== weekly)] : limits, 'claude-week')
     v.series = remember('claude-week', weekly?.pct ?? 0, 7 * 864e5)
     v.seriesLabel = 'Weekly use this week'
     v.stats = [
       { label: 'Session', value: `${Math.round(limits[0]?.pct ?? 0)}%` },
       { label: 'Weekly', value: `${Math.round(weekly?.pct ?? 0)}%` },
-      { label: 'Most used model', value: models[0]?.label.slice(9) ?? '–' },
+      { label: 'Most used model', value: top },
       { label: 'Extra usage', value: extra ? (extra.is_enabled ? 'On' : 'Off') : '–' },
     ]
     v.open = 'https://claude.ai/settings/usage'

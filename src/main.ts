@@ -13,6 +13,12 @@ window.addEventListener('error', (e) => report(`${e.message} at ${e.filename}:${
 ${e.error.stack}` : ''}`))
 window.addEventListener('unhandledrejection', (e) => { const r: any = e.reason; if (r?.stack || r instanceof Error) report(`unhandled: ${r?.stack ?? r}`) })
 
+// No browser menu (Back, Refresh, Print) on right-click; text fields keep theirs (copy, paste).
+window.addEventListener('contextmenu', (e) => {
+  const el = e.target as HTMLElement | null
+  if (!el?.closest('input, textarea, [contenteditable="true"]')) e.preventDefault()
+})
+
 // One bundle, three surfaces: dock windows, the shared card/menu window (#card), the full-screen panel (#overlay).
 const target = document.getElementById('app')!
 const surfaces: Record<string, any> = { '#card': CardHost, '#overlay': OverlayHost, '#settings': Settings, '#toast': Toasts }

@@ -1,4 +1,6 @@
 <script lang="ts">
+  /** Each style's own pop-up background strength (app.css), shown until you move the slider. */
+  const STYLE_ALPHA: Record<string, number> = { liquidGlass: 35, iosGlass: 22, clear: 14, black: 94, midnight: 78, white: 86 }
   // Settings window (index.html#settings), styled after macOS System Settings (brief §4.2):
   // sidebar of sections, grouped rows, an info tip on every dock setting, changes apply live.
   import { invoke } from '@tauri-apps/api/core'
@@ -175,6 +177,11 @@
             <div class="styles">
               {#each STYLES as st}<button class="style {st.id}" class:on={s.style === st.id} onclick={() => set({ style: st.id })}><span></span>{st.label}</button>{/each}
             </div>
+          </Row>
+          <Row label="Pop-up opacity" tip="How solid cards, menus and notifications are: lower lets more of the (blurred) screen show through, 100 % is solid. Default follows the style.">
+            <input type="range" min="0" max="100" value={s.popupOpacity ?? STYLE_ALPHA[s.style] ?? 50} onchange={(e) => set({ popupOpacity: +e.currentTarget.value })} />
+            <span class="val">{s.popupOpacity ?? STYLE_ALPHA[s.style] ?? 50}%</span>
+            {#if s.popupOpacity != null}<button class="btn" onclick={() => set({ popupOpacity: null })}>Default</button>{/if}
           </Row>
           <Row label="Accent colour" tip="Used for switches, sliders, highlights and the focused workspace.">
             <div class="accents">

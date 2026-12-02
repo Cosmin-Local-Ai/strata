@@ -19,7 +19,7 @@
   }
   async function clearAll() { list = []; await invoke('notices_clear', { all: true }); load() }
   async function clearOne(t: Item) { list = (list ?? []).filter((x) => x.id !== t.id); await invoke('notices_clear', { ids: [t.id] }) }
-  function open(t: Item) { if (t.target) ipc.launch(t.target).catch(() => {}); close() }
+  function open(t: Item) { if (t.target || t.launch) invoke('toast_activate', { target: t.target ?? '', launch: t.launch, activation: t.activation }).catch(() => {}); close() }
 </script>
 
 <div class="nc">

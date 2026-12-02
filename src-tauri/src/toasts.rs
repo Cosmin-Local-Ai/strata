@@ -48,6 +48,11 @@ fn create(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
 /// Show a notification (creates the window the first time; the page keeps a short queue until ready).
 pub fn push(app: &AppHandle, t: crate::notices::Toast) {
     crate::notices::remember(&t);
+    // Do Not Disturb: no banner, no sound; it's still listed in the Notifications widget.
+    if crate::toggles::dnd_on() {
+        log::info!("notification kept quiet (Do Not Disturb): {}", t.app);
+        return;
+    }
     let h = app.clone();
     let _ = app.run_on_main_thread(move || {
         if STATE.load(std::sync::atomic::Ordering::SeqCst) == 2 {

@@ -8,6 +8,7 @@ pub mod media;
 pub mod misc;
 pub mod startapps;
 pub mod diskscan;
+pub mod env;
 pub mod stats;
 pub mod net;
 pub mod netinfo;
@@ -28,6 +29,7 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 pub fn launch(target: &str, args: Option<&str>) -> Result<(), String> {
     // Logged so a stray window (e.g. a console flashing open) can be traced to what started it.
     log::info!("launch {target}{}", args.map(|a| format!(" {a}")).unwrap_or_default());
+    env::refresh();
     let t = HSTRING::from(resolve_app_path(target));
     let a = args.map(HSTRING::from);
     let r = unsafe {
@@ -138,9 +140,32 @@ pub fn power(action: &str) -> Result<(), String> {
     }
 }
 
-/// Run as administrator (UAC prompt).
+/// Run as administrator (UAC prompt). A Start-menu app (`shell:AppsFolder\...`) is elevated through its
+/// own "Run as administrator" verb, as Start does: the verb on the parsed shell item, not on the string.
 pub fn launch_admin(target: &str) -> Result<(), String> {
-    let t = HSTRING::from(expand_env(target));
+    log::info!("launch (admin) {target}");
+    env::refresh();
+    let t = expand_env(target);
+    if t.to_lowercase().starts_with("shell:") {
+        use windows::Win32::UI::Shell::{SHParseDisplayName, ShellExecuteExW, SEE_MASK_INVOKEIDLIST, SHELLEXECUTEINFOW};
+        use windows::Win32::UI::Shell::Common::ITEMIDLIST;
+        unsafe {
+            let mut pidl: *mut ITEMIDLIST = std::ptr::null_mut();
+            SHParseDisplayName(&HSTRING::from(t.as_str()), None, &mut pidl, 0, None).map_err(|e| format!("Windows could not find {target}: {e}"))?;
+            let mut info = SHELLEXECUTEINFOW {
+                cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+                fMask: SEE_MASK_INVOKEIDLIST,
+                lpVerb: w!("runas"),
+                lpIDList: pidl as *mut core::ffi::c_void,
+                nShow: SW_SHOWNORMAL.0,
+                ..Default::default()
+            };
+            let r = ShellExecuteExW(&mut info);
+            windows::Win32::System::Com::CoTaskMemFree(Some(pidl as *const core::ffi::c_void));
+            return r.map_err(|_| "cancelled or failed".into());
+        }
+    }
+    let t = HSTRING::from(t);
     let r = unsafe { ShellExecuteW(None, w!("runas"), &t, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL) };
     if r.0 as isize > 32 { Ok(()) } else { Err("cancelled or failed".into()) }
 }
@@ -160,6 +185,7 @@ pub fn uptime() -> u64 {
 /// command base64-encoded (-EncodedCommand), so quotes, `;` and `&` reach it untouched.
 pub fn terminal(command: &str, shell: &str, admin: bool, cwd: Option<&str>) -> Result<(), String> {
     log::info!("terminal ({shell}{}) {command}", if admin { ", admin" } else { "" });
+    env::refresh();
     use base64::Engine;
     let ps_exe = if shell == "pwsh" { "pwsh.exe" } else { "powershell.exe" };
     let dir = cwd.map(expand_env).filter(|d| std::path::Path::new(d).is_dir())

@@ -154,6 +154,8 @@ pub struct Settings {
     pub notify_sound: bool,
     /// Smart notifications from widgets (to-do times, AI limits, low disk space).
     pub notify_smart: bool,
+    /// Pop-ups (cards, menus, notifications): how solid their background is, 0-100 %. None = the style's own.
+    pub popup_opacity: Option<u32>,
 }
 
 impl Default for Settings {
@@ -190,6 +192,7 @@ impl Default for Settings {
             notify_strata: false,
             notify_sound: true,
             notify_smart: true,
+            popup_opacity: None,
         }
     }
 }

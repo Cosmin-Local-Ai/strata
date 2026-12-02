@@ -307,6 +307,9 @@ pub fn start(emit: impl Fn(Vec<TrayIcon>) + Send + 'static) {
     }).expect("tray thread");
 }
 
+/// A uID-0 icon would read an old-style message as its own version 4 one (a second click).
+fn passes_skip_v0(i: &TrayIcon) -> bool { i.uid == 0 }
+
 /// Forward a click to the icon's owner like the taskbar does. `x, y` = screen position (physical px).
 pub fn click(key: &str, button: &str, x: i32, y: i32) -> Result<(), String> {
     use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -317,38 +320,43 @@ pub fn click(key: &str, button: &str, x: i32, y: i32) -> Result<(), String> {
     const NIN_SELECT: u32 = WM_USER;
     const NIN_KEYSELECT: u32 = WM_USER + 1;
     let _ = NIN_KEYSELECT;
-    // An icon identified by a GUID always uses version 4 messages (GUIDs came with version 4); one
-    // whose NIM_SETVERSION we missed would otherwise get old-style clicks it ignores.
-    let version = if i.version == 0 && key.starts_with("guid:") { 4 } else { i.version };
-    let i = TrayIcon { version, ..i };
-    let v3 = i.version >= 3;
-    let msgs: Vec<u32> = match button {
-        "left" if v3 => vec![WM_LBUTTONDOWN, WM_LBUTTONUP, NIN_SELECT],
-        "left" => vec![WM_LBUTTONDOWN, WM_LBUTTONUP],
-        "double" => vec![WM_LBUTTONDBLCLK],
-        "right" if v3 => vec![WM_RBUTTONDOWN, WM_RBUTTONUP, WM_CONTEXTMENU],
-        "right" => vec![WM_RBUTTONDOWN, WM_RBUTTONUP],
-        "middle" => vec![WM_MBUTTONDOWN, WM_MBUTTONUP],
-        _ => return Err("unknown button".into()),
-    };
-    let _ = (x, y);
+    // Windows sends old-style (version 0) messages to an icon that never asked for version 4, GUID or
+    // not: Electron apps (Discord) add a GUID icon and still expect version 0. But a NIM_SETVERSION sent
+    // before Strata was listening is missed, so a GUID icon at "0" may really be version 4 (Windows
+    // Security, Bluetooth). Those get both styles: each ignores the one it doesn't speak (a version 4
+    // listener reads the uID from lParam's high word, which the old style leaves 0 - only icons with
+    // uID 0 would read it, and they're the ones whose version we can't know).
+    let passes: Vec<u32> = if i.version == 0 && key.starts_with("guid:") { vec![4, 0] } else { vec![i.version] };
     log::info!("tray click {button} on {key}: exe={} hwnd={:x} alive={} uid={} callback={:#x} version={}", i.exe, i.hwnd,
         unsafe { IsWindow(Some(HWND(i.hwnd as usize as _))).as_bool() }, i.uid, i.callback, i.version);
     let mut pt = windows::Win32::Foundation::POINT::default();
     unsafe { let _ = GetCursorPos(&mut pt); }
+    let hwnd = HWND(i.hwnd as usize as _);
     unsafe {
-        let hwnd = HWND(i.hwnd as usize as _);
         let mut pid = 0u32;
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
         let _ = AllowSetForegroundWindow(pid);
+    }
+    for version in passes {
+        if version == 0 && passes_skip_v0(&i) { continue }
+        let v3 = version >= 3;
+        let msgs: Vec<u32> = match button {
+            "left" if v3 => vec![WM_LBUTTONDOWN, WM_LBUTTONUP, NIN_SELECT],
+            "left" => vec![WM_LBUTTONDOWN, WM_LBUTTONUP],
+            "double" => vec![WM_LBUTTONDBLCLK],
+            "right" if v3 => vec![WM_RBUTTONDOWN, WM_RBUTTONUP, WM_CONTEXTMENU],
+            "right" => vec![WM_RBUTTONDOWN, WM_RBUTTONUP],
+            "middle" => vec![WM_MBUTTONDOWN, WM_MBUTTONUP],
+            _ => return Err("unknown button".into()),
+        };
         for &m in &msgs {
             // Version 4: wParam = anchor point (cursor), lParam = (message, uID). Older: wParam = uID.
-            let (wp, lp) = if i.version > 3 {
+            let (wp, lp) = if version > 3 {
                 (((pt.y as u32 & 0xffff) << 16 | (pt.x as u32 & 0xffff)) as usize, ((i.uid & 0xffff) << 16 | (m & 0xffff)) as isize)
             } else {
                 (i.uid as usize, (m & 0xffff) as isize)
             };
-            let _ = SendNotifyMessageW(hwnd, i.callback, WPARAM(wp), LPARAM(lp));
+            unsafe { let _ = SendNotifyMessageW(hwnd, i.callback, WPARAM(wp), LPARAM(lp)); }
         }
     }
     Ok(())

@@ -38,12 +38,12 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 input, textarea { font: inherit; color: inherit; }
 input[type='number']::-webkit-inner-spin-button, input[type='number']::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 /* Card / menu / preview backgrounds follow the dock style (over the window's acrylic). */
-:root[data-style='liquidGlass'] body.card-surface { background: rgba(20, 20, 24, 0.35); }
-:root[data-style='iosGlass'] body.card-surface { background: rgba(44, 44, 50, 0.22); }
-:root[data-style='clear'] body.card-surface { background: rgba(20, 20, 24, 0.14); }
-:root[data-style='black'] body.card-surface { background: rgba(14, 14, 16, 0.94); }
-:root[data-style='midnight'] body.card-surface { background: rgba(10, 16, 42, 0.78); }
-:root[data-style='white'] body.card-surface { background: rgba(248, 248, 250, 0.86); }
+:root[data-style='liquidGlass'] body.card-surface { background: rgba(20, 20, 24, var(--popup-alpha, 0.35)); }
+:root[data-style='iosGlass'] body.card-surface { background: rgba(44, 44, 50, var(--popup-alpha, 0.22)); }
+:root[data-style='clear'] body.card-surface { background: rgba(20, 20, 24, var(--popup-alpha, 0.14)); }
+:root[data-style='black'] body.card-surface { background: rgba(14, 14, 16, var(--popup-alpha, 0.94)); }
+:root[data-style='midnight'] body.card-surface { background: rgba(10, 16, 42, var(--popup-alpha, 0.78)); }
+:root[data-style='white'] body.card-surface { background: rgba(248, 248, 250, var(--popup-alpha, 0.86)); }
 :root[data-style='white'] { --fg: rgba(0,0,0,.9); --fg-2: rgba(0,0,0,.6); --fg-3: rgba(0,0,0,.4); --surface: rgba(0,0,0,.05); --surface-hover: rgba(0,0,0,.08); --surface-press: rgba(0,0,0,.12); --border: rgba(0,0,0,.12); }
 :root.auto-theme[data-style='white'] { --fg: inherit; }
 /* No visible scrollbars anywhere (user preference); every area still scrolls. */

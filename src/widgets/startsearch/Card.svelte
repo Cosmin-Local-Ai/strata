@@ -7,6 +7,7 @@
   import { iconUrl, ipc } from '../../lib/ipc'
   import type { CardProps } from '../types'
   import { SETTINGS } from './settings'
+  import { fitAt } from '../../lib/fit'
   let { close }: CardProps = $props()
 
   type App = { name: string; target: string }
@@ -124,6 +125,9 @@
     else if (e.key === 'Escape') close()
   }
   const indexOf = (r: Row) => flat.indexOf(r)
+  // Right-click: Start's menu (Store apps can't run as administrator: AUMIDs with "!").
+  let menu = $state<{ x: number; y: number; r: Row } | null>(null)
+  const canAdmin = (r: Row) => r.kind === 'app' && !r.target.includes('!')
 </script>
 
 <div class="ss">
@@ -134,7 +138,8 @@
       <ul class:best={s.title === 'Best match'}>
         {#each s.rows as r (r.kind + r.target)}
           <li>
-            <button class:sel={indexOf(r) === sel} onmouseenter={() => (sel = indexOf(r))} onclick={(e) => open(r, e.ctrlKey)}>
+            <button class:sel={indexOf(r) === sel} onmouseenter={() => (sel = indexOf(r))} onclick={(e) => open(r, e.ctrlKey)}
+                    oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); menu = r.kind === 'app' || r.kind === 'file' ? { x: e.clientX, y: e.clientY, r } : null }}>
               <span class="ico">
                 {#if r.kind === 'app' || (r.kind === 'file' && r.icon)}<img src={iconUrl(r.icon!, s.title === 'Best match' ? 64 : 32)} alt="" onerror={(e) => ((e.currentTarget as HTMLImageElement).style.visibility = 'hidden')} />
                 {:else if r.kind === 'setting'}<Settings2 size={16} />
@@ -149,11 +154,27 @@
       </ul>
     {/if}
   {/each}
+  {#if menu}
+    <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
+    <div class="scrim" onclick={() => (menu = null)} oncontextmenu={(e) => { e.preventDefault(); menu = null }}></div>
+    <ul class="menu" use:fitAt={{ x: menu.x, y: menu.y }}>
+      <li><button onclick={() => open(menu!.r)}>Open</button></li>
+      {#if canAdmin(menu.r)}<li><button onclick={() => open(menu!.r, true)}>Run as administrator</button></li>{/if}
+      {#if menu.r.kind === 'file'}
+        <li><button onclick={() => open(menu!.r, true)}>Show in folder</button></li>
+        <li><button onclick={() => { navigator.clipboard.writeText(menu!.r.target); menu = null }}>Copy path</button></li>
+      {/if}
+    </ul>
+  {/if}
   {#if !q.trim() && !flat.length}<p class="hint"><AppWindow size={13} /> Start typing: apps, Settings pages, files, or a web search.</p>{/if}
 </div>
 
 <style>
-  .ss { width: 460px; max-height: 620px; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 6px; }
+  .scrim { position: fixed; inset: 0; z-index: 9; }
+  .menu { position: absolute; z-index: 10; min-width: 190px; padding: 5px; border-radius: 10px; background: rgba(32, 32, 38, 0.98); border: 1px solid var(--border); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); }
+  .menu button { padding: 6px 10px; font-size: 12.5px; border-radius: 6px; }
+  .menu button:hover { background: var(--accent); color: white; }
+  .ss { position: relative; width: 460px; max-height: 620px; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 6px; }
   .bar { display: flex; align-items: center; gap: 9px; padding: 9px 12px; border-radius: 12px; background: var(--surface); color: var(--fg-3); border: 1px solid var(--border); }
   .bar:focus-within { border-color: var(--accent); }
   .bar input { flex: 1; background: none; border: 0; outline: none; color: var(--fg); font-size: 14px; }

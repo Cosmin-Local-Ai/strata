@@ -15,8 +15,23 @@
   const todos = dataFile<{ todos: Todo[] }>('todos', { todos: [] })
   let text = $state(''), time = $state(''), timeOpen = $state(false)
   let timeInput = $state<HTMLInputElement>()
+  /** The time field: "1630", "16:30", "4pm", "4:30 pm" → "16:30"; "" when it isn't a time. */
+  function parseTime(v: string): string {
+    const m = /^\s*(\d{1,2})(?:[:.]?(\d{2}))?\s*(am|pm|a|p)?\s*$/i.exec(v)
+    if (!m) return ''
+    let h = +m[1]; const min = +(m[2] ?? 0), ap = m[3]?.[0].toLowerCase()
+    if (ap === 'p' && h < 12) h += 12
+    if (ap === 'a' && h === 12) h = 0
+    return h > 23 || min > 59 ? '' : `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`
+  }
+  /** Four digits get their colon: "1630" → "16:30". */
+  function typeTime(e: Event) {
+    const el = e.currentTarget as HTMLInputElement
+    if (/^\d{4}$/.test(el.value)) el.value = el.value.slice(0, 2) + ':' + el.value.slice(2)
+    time = el.value
+  }
   function add() {
-    let t = text.trim(), at = time
+    let t = text.trim(), at = parseTime(time)
     const m = /\s+(?:at\s+|@\s*)?([01]?\d|2[0-3])[:.]([0-5]\d)$/i.exec(t)
     if (m && !at) { at = `${m[1].padStart(2, '0')}:${m[2]}`; t = t.slice(0, m.index).trim() }
     if (!t) return
@@ -52,9 +67,9 @@
       <div class="prog"><i style="width:{(doneN / todos.value.todos.length) * 100}%"></i></div>
     {/if}
     <form class="add" onsubmit={(e) => { e.preventDefault(); add() }}>
-      <input bind:value={text} placeholder="Add a to-do (a time like 16:00 at the end works too)" />
+      <input bind:value={text} placeholder="Add a to-do" title="A time at the end works too: “Call the bank 16:00”" />
       {#if timeOpen}
-        <input class="tm" type="time" bind:this={timeInput} bind:value={time} aria-label="Time" />
+        <input class="tm" class:bad={time && !parseTime(time)} bind:this={timeInput} value={time} oninput={typeTime} placeholder="16:00" maxlength="8" aria-label="Time" />
         <button type="button" class="ghost" aria-label="No time" onclick={() => { time = ''; timeOpen = false }}><X size={13} /></button>
       {:else}
         <button type="button" class="ghost" aria-label="Add a time" title="Add a time" onclick={() => { timeOpen = true; queueMicrotask(() => timeInput?.focus()) }}><Clock size={14} /></button>
@@ -99,7 +114,7 @@
 <style>
   .pc { width: 300px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
   .add { display: flex; gap: 6px; }
-  .add input { flex: 1; padding: 7px 10px; border-radius: 9px; border: 1px solid var(--border); background: var(--surface); outline: none; }
+  .add input { flex: 1; min-width: 0; padding: 7px 10px; border-radius: 9px; border: 1px solid var(--border); background: var(--surface); outline: none; }
   .add button, .row button, .presets button { padding: 6px 10px; border-radius: 9px; background: var(--surface-press); display: flex; align-items: center; gap: 5px; font-size: 12px; }
   .row button:disabled { opacity: 0.4; }
   .todos { list-style: none; margin: 0; padding: 0; max-height: 300px; overflow-y: auto; }
@@ -116,7 +131,9 @@
   .prog i { display: block; height: 100%; background: var(--accent); border-radius: 2px; transition: width var(--t-med) var(--ease-out); }
   .add .ghost { background: none; color: var(--fg-3); }
   .add .ghost:hover { color: var(--fg); background: var(--surface-hover); }
-  .add .tm { flex: 0 0 92px; min-width: 0; }
+  .add .tm { flex: 0 0 64px; text-align: center; font-variant-numeric: tabular-nums; padding: 7px 4px; }
+  .add .tm.bad { border-color: var(--danger, #e5484d); }
+  .add button { flex: none; }
   .chk { width: 20px; height: 20px; border-radius: 10px; border: 1.5px solid var(--fg-3); display: grid; place-items: center; flex: none; }
   .done .chk { background: var(--good); border-color: var(--good); color: white; }
   .del { color: var(--fg-3); padding: 3px; border-radius: 6px; }

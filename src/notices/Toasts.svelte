@@ -37,7 +37,8 @@
     setTimeout(() => { list = list.filter((x) => x.id !== id); report() }, 180)
   }
   function open(t: Shown) {
-    if (t.target) ipc.launch(t.target).catch(() => {})
+    // What a click on it in Windows does (its own link or argument), else the app.
+    if (t.target || t.launch) invoke('toast_activate', { target: t.target ?? '', launch: t.launch, activation: t.activation }).catch(() => {})
     dismiss(t.id)
   }
   onMount(() => {
@@ -70,13 +71,13 @@
 <style>
   :global(html), :global(body) { background: transparent !important; overflow: hidden; }
   /* Separate cards, tinted for the dock style (Liquid Glass: translucent dark; Black: black; White: light). */
-  .stack { display: inline-flex; flex-direction: column; gap: 8px; padding: 2px 2px 14px; width: 460px; --bg: rgba(24, 24, 28, 0.94); --edge: rgba(255, 255, 255, 0.1); }
-  :global(:root[data-style='liquidGlass']) .stack { --bg: rgba(26, 26, 32, 0.9); --edge: rgba(255, 255, 255, 0.16); }
-  :global(:root[data-style='iosGlass']) .stack { --bg: rgba(46, 46, 54, 0.9); --edge: rgba(255, 255, 255, 0.18); }
-  :global(:root[data-style='clear']) .stack { --bg: rgba(20, 20, 24, 0.72); --edge: rgba(255, 255, 255, 0.14); }
-  :global(:root[data-style='black']) .stack { --bg: rgba(8, 8, 10, 0.97); --edge: rgba(255, 255, 255, 0.08); }
-  :global(:root[data-style='midnight']) .stack { --bg: rgba(12, 18, 46, 0.94); --edge: rgba(120, 150, 255, 0.2); }
-  :global(:root[data-style='white']) .stack { --bg: rgba(250, 250, 252, 0.96); --edge: rgba(0, 0, 0, 0.08); }
+  .stack { display: inline-flex; flex-direction: column; gap: 8px; padding: 2px 2px 14px; width: 460px; --bg: rgba(24, 24, 28, var(--popup-alpha, 0.94)); --edge: rgba(255, 255, 255, 0.1); }
+  :global(:root[data-style='liquidGlass']) .stack { --bg: rgba(26, 26, 32, var(--popup-alpha, 0.9)); --edge: rgba(255, 255, 255, 0.16); }
+  :global(:root[data-style='iosGlass']) .stack { --bg: rgba(46, 46, 54, var(--popup-alpha, 0.9)); --edge: rgba(255, 255, 255, 0.18); }
+  :global(:root[data-style='clear']) .stack { --bg: rgba(20, 20, 24, var(--popup-alpha, 0.72)); --edge: rgba(255, 255, 255, 0.14); }
+  :global(:root[data-style='black']) .stack { --bg: rgba(8, 8, 10, var(--popup-alpha, 0.97)); --edge: rgba(255, 255, 255, 0.08); }
+  :global(:root[data-style='midnight']) .stack { --bg: rgba(12, 18, 46, var(--popup-alpha, 0.94)); --edge: rgba(120, 150, 255, 0.2); }
+  :global(:root[data-style='white']) .stack { --bg: rgba(250, 250, 252, var(--popup-alpha, 0.96)); --edge: rgba(0, 0, 0, 0.08); }
   .toast { position: relative; display: flex; flex-direction: column; gap: 3px; padding: 12px 44px 13px 16px; border-radius: 18px;
            background: var(--bg); border: 1px solid var(--edge); color: var(--fg); cursor: default;
            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35); animation: in 220ms var(--ease-out); transition: filter var(--t-fast); }

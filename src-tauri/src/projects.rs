@@ -91,6 +91,7 @@ fn split(line: &str) -> Result<(String, String), String> {
 /// on PATH resolve like in a terminal.
 fn run_line(line: &str, cwd: Option<&Path>, log: Option<std::fs::File>) -> Result<(), String> {
     log::info!("project command: {line}");
+    crate::system::env::refresh();
     let line = crate::system::expand_env(line.trim());
     let (prog, args) = split(&line)?;
     let lower = prog.to_lowercase();

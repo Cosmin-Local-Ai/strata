@@ -29,6 +29,9 @@ pub struct Toast {
     pub source: String,
     /// Unix ms when it arrived.
     pub at: u64,
+    /// The notification's own launch argument and activation type (what a click on it in Windows does).
+    pub launch: String,
+    pub activation: String,
 }
 
 /// Original values: app id → ShowBanner (None = wasn't set); sound event → its .Current file.
@@ -155,6 +158,50 @@ fn text_of(payload: &str) -> Vec<String> {
     out
 }
 
+fn unescape(t: &str) -> String {
+    t.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
+}
+
+/// `launch` and `activationType` of the payload's <toast> element.
+fn launch_of(payload: &str) -> (String, String) {
+    let Some(i) = payload.find("<toast") else { return Default::default() };
+    let tag = &payload[i..payload[i..].find('>').map(|j| i + j).unwrap_or(payload.len())];
+    let attr = |name: &str| -> String {
+        for q in ['"', '\''] {
+            let key = format!(" {name}={q}");
+            if let Some(k) = tag.find(&key) {
+                let v = &tag[k + key.len()..];
+                return unescape(&v[..v.find(q).unwrap_or(v.len())]);
+            }
+        }
+        String::new()
+    };
+    (attr("launch"), attr("activationType"))
+}
+
+/// A click on a notification: what Windows does when you click it, as far as another app can.
+/// Protocol notifications open their link; an app's own argument goes to the app (packaged apps
+/// through their activation, with the argument); else the app opens.
+pub fn activate(target: &str, launch: &str, activation: &str) -> Result<(), String> {
+    log::info!("notification click: {target} activation={activation} launch={launch}");
+    let looks_uri = launch.split_once(':').is_some_and(|(s, _)| s.len() > 1 && s.chars().all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c)));
+    if !launch.is_empty() && (activation.eq_ignore_ascii_case("protocol") || looks_uri) {
+        return crate::system::launch(launch, None);
+    }
+    let aumid = target.get(16..).filter(|_| target.len() > 16 && target[..16].eq_ignore_ascii_case("shell:AppsFolder")).map(|s| s.trim_start_matches('\\')).unwrap_or("");
+    if !launch.is_empty() && aumid.contains('!') {
+        use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_LOCAL_SERVER};
+        use windows::Win32::UI::Shell::{ApplicationActivationManager, IApplicationActivationManager, AO_NONE};
+        let r = unsafe {
+            CoCreateInstance::<_, IApplicationActivationManager>(&ApplicationActivationManager, None, CLSCTX_LOCAL_SERVER)
+                .and_then(|m| m.ActivateApplication(&HSTRING::from(aumid), &HSTRING::from(launch), AO_NONE))
+        };
+        match r { Ok(_) => return Ok(()), Err(e) => log::warn!("activate {aumid}: {e}") }
+    }
+    if target.is_empty() { return Ok(()) }
+    crate::system::launch(target, None)
+}
+
 fn app_name(id: &str) -> String {
     let target = format!("shell:appsfolder\\{}", id.to_lowercase());
     crate::system::startapps::apps().into_iter().find(|a| a.target.to_lowercase() == target).map(|a| a.name)
@@ -205,9 +252,10 @@ pub fn start(app: AppHandle) {
                 fresh.push(handler.clone());
                 let texts = text_of(&String::from_utf8_lossy(&payload));
                 if texts.is_empty() { continue }
+                let (launch, activation) = launch_of(&String::from_utf8_lossy(&payload));
                 let toast = Toast {
                     id: format!("win-{id}"), app: app_name(&handler), target: format!(r"shell:AppsFolder\{handler}"),
-                    title: texts[0].clone(), body: texts[1..].join("\n"), source: "windows".into(), at: now_ms(),
+                    title: texts[0].clone(), body: texts[1..].join("\n"), source: "windows".into(), at: now_ms(), launch, activation,
                 };
                 crate::toasts::push(&app, toast);
             }
@@ -235,7 +283,7 @@ fn low_disk(app: &AppHandle) {
                 id: format!("disk-{letter}-{}", now_ms() / 86_400_000), app: "Storage".into(), target: String::new(),
                 title: format!("Drive {letter}: is almost full"),
                 body: format!("{:.1} GB free of {:.0} GB. The Storage widget shows what fills it.", free as f64 / 1e9, total as f64 / 1e9),
-                source: "strata".into(), at: now_ms(),
+                source: "strata".into(), at: now_ms(), ..Default::default()
             });
         }
     }
@@ -319,7 +367,8 @@ pub fn history() -> Vec<Toast> {
             if texts.is_empty() { continue }
             // FILETIME (100 ns since 1601) -> Unix ms.
             let at = (arrival / 10_000 - 11_644_473_600_000).max(0) as u64;
-            out.push(Toast { id: format!("win-{id}"), app: app_name(&handler), target: format!(r"shell:AppsFolder\{handler}"), title: texts[0].clone(), body: texts[1..].join("\n"), source: "windows".into(), at });
+            let (launch, activation) = launch_of(&String::from_utf8_lossy(&payload));
+            out.push(Toast { id: format!("win-{id}"), app: app_name(&handler), target: format!(r"shell:AppsFolder\{handler}"), title: texts[0].clone(), body: texts[1..].join("\n"), source: "windows".into(), at, launch, activation });
         }
     }
     let hidden = dismissed();

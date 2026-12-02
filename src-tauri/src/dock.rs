@@ -202,6 +202,18 @@ impl Docks {
             .inner_size(layout.window_width, layout.window_height)
             .build()?;
         let hwnd = HWND(w.hwnd()?.0 as _);
+        // Files dropped on the dock: Strata's own drop target, once the webview's windows exist (and
+        // again later, in case the webview recreated them).
+        {
+            let (app, lab, raw) = (self.app.clone(), label.clone(), hwnd.0 as isize);
+            std::thread::spawn(move || {
+                for wait in [1500u64, 4000, 10000] {
+                    std::thread::sleep(std::time::Duration::from_millis(wait));
+                    let (a, l) = (app.clone(), lab.clone());
+                    let _ = app.run_on_main_thread(move || crate::shell::droptarget::attach(&a, &l, HWND(raw as _)));
+                }
+            });
+        }
         winstyle::apply(hwnd, winstyle::ShellStyle { no_activate: true });
         appbar::attach(hwnd, self.events.clone());
         let glass_mode = if s.live_glass { glass::Background::Live } else { glass::Background::Image };

@@ -38,6 +38,8 @@ export type View = {
   /** Tile: main number/text and a short label. */
   value: string
   label?: string
+  /** The card leaves the label out (its limit rows already say it). */
+  cardNoLabel?: boolean
   /** Percent change (e.g. vs the previous period), shown green/red. */
   delta?: number | null
   /** 0..1 for a ring on the tile (AI limits, goals). */

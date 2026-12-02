@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.3.3 (2 Dec 2026)
+
+### New
+- **Pop-up opacity** (Settings → Appearance): how solid cards, menus and notifications are, from see-through to solid. "Default" goes back to the style's own.
+- **Run as administrator** on right-click in Quick Utilities (Terminal, PowerShell, Command Prompt, Task Manager, Registry Editor…) and in Search (desktop apps; Store apps can't run elevated). Search also offers Show in folder and Copy path for files.
+- **Reorder the Vault**: hold an item for a moment, then drag it up or down (also inside a tab or a search).
+- **Claude Usage: most used model** comes from Claude Code's own logs on this PC (output this week per model), now that the usage service no longer reports it.
+
+### Improved
+- **Flip Clock**: white, larger digits, and each new digit visibly flips into place.
+- **To-do time**: a small "16:00" field (also takes 4pm, 1630) instead of Windows' time picker, which overflowed; the to-do field no longer pushes the + button out.
+- **Claude Usage card**: the "5 h … · week …" line is gone; each limit shows its own reset below it.
+- Programs started from Strata get your current environment (a tool added to PATH after Strata started, e.g. Docker, is found without restarting Strata) and start in your user folder instead of Strata's (System32 after a sign-in start).
+- The chart in the AI usage cards no longer writes "now" over its start and reset times.
+- Clicking a notification does what clicking it in Windows does (opens its link or passes its argument to the app) instead of only opening the app.
+- No browser menu (Back, Refresh, Print) on right-click in Strata's cards.
+
+### Fixed
+- **Drop to pin** works: files, shortcuts and programs dragged from Explorer or the desktop onto your pinned apps are pinned there. The dock never received the drop (its web view's drop handling wasn't active); the dock window now takes drops itself.
+- **Do Not Disturb** also silences Strata's notifications (no banner, no sound); they still wait in the Notifications widget.
+- Discord's tray icon (and other Electron apps') ignored clicks and right-clicks.
+- AI usage notifications came again on every refresh.
+- The Storage card's list flickered while open (emptied and refilled on every drive-stats update).
+
 ## 0.3.2 (26 Nov 2026)
 
 ### New

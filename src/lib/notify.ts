@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 
-export type Toast = { id: string; app: string; target?: string; title: string; body?: string; source?: string }
+export type Toast = { id: string; app: string; target?: string; title: string; body?: string; source?: string; launch?: string; activation?: string }
 
 /** A Strata notification (shown above the dock). `id` also keeps the same one from showing twice. */
 export function notify(t: Toast) {

@@ -291,3 +291,92 @@ pub fn office_apps() -> Vec<SuiteApp> {
     }
     v
 }
+
+// ---- Claude Code: which model did the work this week (the usage API no longer splits weekly use
+// by model). Read from Claude Code's own session logs (~/.claude/projects/**/*.jsonl, read-only):
+// output tokens per model over the last 7 days. Files are re-read only when they changed.
+#[derive(Serialize, Clone)]
+pub struct ModelUse { pub model: String, pub share: f64 }
+type FileUse = (u64, std::time::SystemTime, Vec<(u64, String, u64)>);
+static CLAUDE_FILES: std::sync::Mutex<Option<HashMap<PathBuf, FileUse>>> = std::sync::Mutex::new(None);
+
+pub fn claude_models() -> Vec<ModelUse> {
+    let week = 7 * 86_400_000u64;
+    let since = now_ms().saturating_sub(week);
+    let root = home().join(".claude").join("projects");
+    let mut files = Vec::new();
+    fn walk(d: &Path, out: &mut Vec<PathBuf>, depth: u32) {
+        let Ok(rd) = std::fs::read_dir(d) else { return };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() { if depth < 4 { walk(&p, out, depth + 1) } } else if p.extension().is_some_and(|x| x == "jsonl") { out.push(p) }
+        }
+    }
+    walk(&root, &mut files, 0);
+    let mut cache = CLAUDE_FILES.lock().unwrap();
+    let cache = cache.get_or_insert_with(HashMap::new);
+    cache.retain(|p, _| files.contains(p));
+    let mut totals: HashMap<String, u64> = HashMap::new();
+    for f in files {
+        let Ok(meta) = std::fs::metadata(&f) else { continue };
+        let Ok(mtime) = meta.modified() else { continue };
+        if mtime.duration_since(std::time::UNIX_EPOCH).map(|d| (d.as_millis() as u64) < since).unwrap_or(true) { continue }
+        let fresh = cache.get(&f).is_some_and(|(len, m, _)| *len == meta.len() && *m == mtime);
+        if !fresh {
+            cache.insert(f.clone(), (meta.len(), mtime, read_claude_log(&f)));
+        }
+        for (ts, model, tok) in &cache[&f].2 {
+            if *ts >= since { *totals.entry(model.clone()).or_default() += tok }
+        }
+    }
+    let sum: u64 = totals.values().sum();
+    let mut out: Vec<ModelUse> = totals.into_iter().filter(|(_, t)| *t > 0)
+        .map(|(m, t)| ModelUse { model: pretty_model(&m), share: t as f64 / sum.max(1) as f64 }).collect();
+    out.sort_by(|a, b| b.share.total_cmp(&a.share));
+    out
+}
+
+/// (time, model, output tokens) per assistant message; a message logged in several pieces counts once.
+fn read_claude_log(f: &Path) -> Vec<(u64, String, u64)> {
+    use std::io::BufRead;
+    let Ok(file) = std::fs::File::open(f) else { return vec![] };
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for line in std::io::BufReader::new(file).split(b'\n').flatten() {
+        // Cheap filter before parsing: only assistant messages carry a model and usage.
+        if !line.windows(8).any(|w| w == b"\"model\":") || !line.windows(8).any(|w| w == b"\"usage\":") { continue }
+        let Ok(v) = serde_json::from_slice::<Value>(&line) else { continue };
+        let m = &v["message"];
+        let (Some(model), Some(tok)) = (m["model"].as_str(), m["usage"]["output_tokens"].as_u64()) else { continue };
+        if model.starts_with('<') { continue } // "<synthetic>"
+        if let Some(id) = m["id"].as_str() { if !seen.insert(id.to_string()) { continue } }
+        let ts = v["timestamp"].as_str().and_then(|t| chrono_ms(t)).unwrap_or(0);
+        out.push((ts, model.to_string(), tok));
+    }
+    out
+}
+
+/// "2026-12-02T12:57:52.380Z" → ms since 1970 (UTC).
+fn chrono_ms(t: &str) -> Option<u64> {
+    let b = t.as_bytes();
+    if b.len() < 19 { return None }
+    let n = |r: std::ops::Range<usize>| t.get(r)?.parse::<i64>().ok();
+    let (y, mo, d, h, mi, s) = (n(0..4)?, n(5..7)?, n(8..10)?, n(11..13)?, n(14..16)?, n(17..19)?);
+    // Days from civil (Howard Hinnant).
+    let y2 = if mo <= 2 { y - 1 } else { y };
+    let era = y2.div_euclid(400);
+    let yoe = y2 - era * 400;
+    let doy = (153 * (mo + if mo > 2 { -3 } else { 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    Some(((days * 86_400 + h * 3600 + mi * 60 + s) * 1000) as u64)
+}
+
+/// "claude-opus-5-5" → "Opus 5.5"; "claude-sonnet-4-5-20250929" → "Sonnet 4.5".
+fn pretty_model(m: &str) -> String {
+    let parts: Vec<&str> = m.trim_start_matches("claude-").split('-').filter(|p| p.len() < 8).collect();
+    let Some((name, ver)) = parts.split_first() else { return m.to_string() };
+    let mut n = name.to_string();
+    if let Some(c) = n.get_mut(0..1) { c.make_ascii_uppercase(); }
+    if ver.is_empty() { n } else { format!("{n} {}", ver.join(".")) }
+}

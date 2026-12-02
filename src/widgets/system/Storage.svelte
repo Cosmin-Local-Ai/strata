@@ -20,14 +20,18 @@
   let scan = $state<Scan | null>(null)
   let skipped = $state(false)
   const same = (a: string, b: string) => a.replace(/[\\/]+$/, '').toUpperCase() === b.replace(/[\\/]+$/, '').toUpperCase()
+  // The drive stats refresh every few seconds with new objects; only a different drive may reset the
+  // list (keyed on `d` itself, the list emptied and refilled on every refresh: the flicker).
+  const mount = $derived(d?.mount)
   $effect(() => {
-    const root = d?.mount
+    const root = mount
     if (!root) return
     scan = null; skipped = false
     invoke<Scan | null>('storage_scan_cached', { root }).then((s) => { if (s && same(s.root, root)) scan = s })
   })
   $effect(() => {
-    const un = listen<Scan>('storage:scan', (e) => { if (d && same(e.payload.root, d.mount)) scan = e.payload })
+    const root = mount
+    const un = listen<Scan>('storage:scan', (e) => { if (root && same(e.payload.root, root)) scan = e.payload })
     return () => { un.then((f) => f()) }
   })
   const start = () => d && invoke('storage_scan', { root: d.mount })

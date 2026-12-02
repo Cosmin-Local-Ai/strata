@@ -309,6 +309,17 @@ pub fn toast_pending() -> Vec<crate::notices::Toast> { crate::toasts::take_pendi
 #[tauri::command]
 pub async fn notices_clear(ids: Option<Vec<String>>, all: Option<bool>) { crate::notices::dismiss(&ids.unwrap_or_default(), all.unwrap_or(false)) }
 
+/// A click on a notification (Strata's banner or the Notifications widget). Own STA thread like `launch`.
+#[tauri::command]
+pub async fn toast_activate(target: String, launch: Option<String>, activation: Option<String>) -> R<()> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED); }
+        let _ = tx.send(crate::notices::activate(&target, launch.as_deref().unwrap_or(""), activation.as_deref().unwrap_or("")));
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(8)).unwrap_or(Ok(()))
+}
+
 /// Storage widget: size what fills a drive (progress as `storage:scan` events).
 #[tauri::command]
 pub fn storage_scan(app: AppHandle, root: String, force: Option<bool>) { crate::system::diskscan::start(app, root, force.unwrap_or(false)) }
@@ -692,7 +703,15 @@ pub fn kb_set_layout(id: String) -> R<()> { crate::system::misc::set_layout(&id)
 pub fn battery() -> crate::system::misc::Battery { crate::system::misc::battery() }
 
 #[tauri::command]
-pub fn launch_admin(target: String) -> R<()> { crate::system::launch_admin(&target) }
+/// Own STA thread, like `launch`: the UAC prompt holds the call until it's answered.
+pub async fn launch_admin(target: String) -> R<()> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED); }
+        let _ = tx.send(crate::system::launch_admin(&target));
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(120)).unwrap_or(Ok(()))
+}
 
 #[tauri::command]
 pub fn reveal(target: String) -> R<()> { crate::system::reveal(&target) }
@@ -735,6 +754,8 @@ pub fn yahoo_disconnect() -> R<()> { crate::secrets::delete("yahoo-imap") }
 // ---------------------------------------------------------------- local data
 #[tauri::command]
 pub async fn opencode_usage() -> R<crate::local::OpenCode> { crate::local::opencode() }
+#[tauri::command]
+pub async fn claude_models() -> Vec<crate::local::ModelUse> { crate::local::claude_models() }
 #[tauri::command]
 pub async fn screen_time(days: Vec<String>) -> std::collections::HashMap<String, serde_json::Value> { crate::local::screen_time(days) }
 #[tauri::command]

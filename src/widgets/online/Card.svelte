@@ -116,7 +116,7 @@
       <div class="head">
         <span class="big">{v.value}</span>
         {#if v.delta != null}<span class="d" class:neg={v.delta < 0}>{v.delta >= 0 ? '+' : ''}{v.delta.toFixed(1)}%</span>{/if}
-        {#if v.label}<span class="lab">{v.label}</span>{/if}
+        {#if v.label && !v.cardNoLabel}<span class="lab">{v.label}</span>{/if}
       </div>
       {#if v.limits?.length}
         <div class="limits">

@@ -7,6 +7,7 @@ export type Settings = {
   items: DockItem[]; edge: Edge; dockHeight: number; style: string; accent: string
   magnification: boolean; magnificationScale: number; hoverNames: boolean; lockDock: boolean
   [k: string]: any
+  popupOpacity?: number | null
 }
 export type Layout = {
   displayId: string; displayName: string; hmonitor: number; edge: Edge; scale: number; bodyHeight: number

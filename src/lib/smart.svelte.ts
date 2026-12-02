@@ -74,15 +74,23 @@ export function startSmart() {
   setInterval(tick, 30_000)
 }
 
-/** Called when a service reports usage limits (AI widgets). */
+/** Called when a service reports usage limits (AI widgets). The reset time some services give is
+ *  "now + time left", so it moves a little with every refresh: one period = resets within an hour of
+ *  the one already notified for that limit (keying on the exact time sent it again on each refresh). */
 export function checkLimits(service: string, limits: Limit[] | undefined) {
   if (!settings.value?.notifySmart || !limits?.length) return
   for (const l of limits) {
     const level = l.pct >= 95 ? 95 : l.pct >= 80 ? 80 : 0
     if (!level) continue
     const reset = l.resets ? new Date(typeof l.resets === 'number' ? l.resets : Date.parse(String(l.resets))) : null
-    const when = reset && !isNaN(+reset) ? reset.toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : ''
-    if (once(`limit:${service}:${l.label}:${level}:${reset ? +reset : ''}`))
-      notify({ id: `limit-${service}-${l.label}-${level}-${reset ? +reset : ''}`, app: service, title: `${service} · ${l.label} at ${Math.round(l.pct)}%`, body: when ? `Resets ${when}` : '' })
+    const resetMs = reset && !isNaN(+reset) ? +reset : 0
+    const key = `smart:limit:${service}:${l.label}`
+    let last: { level: number; reset: number; at: number } | null = null
+    try { last = JSON.parse(localStorage.getItem(key) ?? 'null') } catch { /* none */ }
+    const samePeriod = last && (resetMs && last.reset ? Math.abs(resetMs - last.reset) < 3_600_000 : Date.now() - last.at < 5 * 3_600_000)
+    if (samePeriod && last!.level >= level) continue
+    localStorage.setItem(key, JSON.stringify({ level, reset: resetMs, at: Date.now() }))
+    const when = resetMs ? new Date(resetMs).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: sysClock.h12 }) : ''
+    notify({ id: `limit-${service}-${l.label}-${level}-${Math.round(resetMs / 3_600_000)}`, app: service, title: `${service} · ${l.label} at ${Math.round(l.pct)}%`, body: when ? `Resets ${when}` : '' })
   }
 }

@@ -13,6 +13,9 @@ export function applyTheme(s: Settings) {
   const root = document.documentElement
   root.style.setProperty('--accent', s.accent || '#0a84ff')
   root.dataset.style = s.style || 'liquidGlass'
+  // Pop-up background strength (Settings → Appearance); unset = the style's own (app.css).
+  if (s.popupOpacity != null) root.style.setProperty('--popup-alpha', String(Math.max(0, Math.min(100, s.popupOpacity)) / 100))
+  else root.style.removeProperty('--popup-alpha')
 }
 
 let started = false

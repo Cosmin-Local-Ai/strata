@@ -126,6 +126,9 @@ pub fn states() -> Vec<Toggle> {
     ]
 }
 
+/// Do Not Disturb is on (the Do Not Disturb widget, or Windows' own "Notifications" switch off).
+pub fn dnd_on() -> bool { reg_dword(NOTIF, "NOC_GLOBAL_SETTING_TOASTS_ENABLED") == Some(0) }
+
 pub fn set(id: &str, on: bool) -> Result<(), String> {
     use windows::Devices::Radios::{RadioKind, RadioState};
     match id {

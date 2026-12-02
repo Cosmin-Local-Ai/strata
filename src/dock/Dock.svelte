@@ -291,6 +291,13 @@
       listen<Layout>('dock:layout', (e) => (layout = e.payload)),
       listen<YieldState>('dock:yield', (e) => (yielding = e.payload.active)),
       listen<boolean>('picker:state', (e) => (editing = e.payload)),
+      // Strata's own drop target on the dock window (shell/droptarget.rs): client px, physical.
+      listen<{ x: number; y: number }>('dock:drag', (e) => { if (layout) { reveal(); dropAt = dropSlot(e.payload.x / window.devicePixelRatio) } }),
+      listen('dock:dragleave', () => (dropAt = null)),
+      listen<{ x: number; y: number; paths: string[] }>('dock:drop', (e) => {
+        if (e.payload.paths.length) pinDropped(e.payload.paths, e.payload.x / window.devicePixelRatio)
+        dropAt = null
+      }),
       getCurrentWebview().onDragDropEvent((e) => {
         const p = e.payload
         if (p.type === 'leave') { dropAt = null; return }

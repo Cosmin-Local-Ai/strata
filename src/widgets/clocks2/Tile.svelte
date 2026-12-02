@@ -59,12 +59,18 @@
 
 <style>
   .flip { display: flex; align-items: center; gap: 2px; padding: 0 10px; height: 100%; }
-  .card { display: inline-grid; place-items: center; width: 17px; height: 26px; border-radius: 5px; background: var(--surface-press);
-          font: 700 15px var(--font-display); font-variant-numeric: tabular-nums; animation: flip 320ms var(--ease-out); transform-origin: center; }
-  /* Starts readable: if the webview skips the animation (it can stall while Windows thinks the dock is
-     covered), the digit must still show instead of staying edge-on and invisible. */
-  @keyframes flip { from { transform: perspective(40px) rotateX(-35deg); opacity: 0.55; } }
-  .colon { font-weight: 700; padding: 0 1px; opacity: 0.6; }
+  .card { position: relative; display: inline-grid; place-items: center; width: 19px; height: 28px; border-radius: 5px; background: rgba(18, 18, 22, 0.72);
+          color: #fff; font: 700 18px var(--font-display); font-variant-numeric: tabular-nums;
+          animation: flip 520ms cubic-bezier(.3, 1.4, .5, 1); transform-origin: center; }
+  /* The split line of a flip card. */
+  .card::after { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: rgba(0, 0, 0, 0.35); }
+  /* A new digit falls into place from above (a flap turning over). It starts tilted, not edge-on: if the
+     webview ever skips the animation, the digit still shows. */
+  @keyframes flip {
+    from { transform: perspective(60px) rotateX(75deg); opacity: 0.35; }
+    55% { opacity: 1; }
+  }
+  .colon { font-weight: 700; padding: 0 1px; opacity: 0.7; font-size: 16px; }
   .an { display: grid; place-items: center; width: 100%; height: 100%; }
   .face .rim { fill: var(--surface); stroke: var(--border); stroke-width: 1; }
   .face .tick { stroke: var(--fg-3); stroke-width: 1; }
