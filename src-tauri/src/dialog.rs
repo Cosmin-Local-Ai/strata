@@ -9,15 +9,20 @@ use windows::Win32::UI::Shell::*;
 
 /// `filters`: (label, "*.csv;*.txt") pairs. Returns the chosen path, or None when cancelled.
 pub fn pick(owner: isize, save: bool, title: &str, filters: Vec<(String, String)>, default_name: Option<String>) -> Option<String> {
-    pick_inner(owner, save, false, title, filters, default_name)
+    pick_inner(owner, save, false, false, title, filters, default_name).into_iter().next()
+}
+
+/// Choose one or more files.
+pub fn pick_files(owner: isize, title: &str) -> Vec<String> {
+    pick_inner(owner, false, false, true, title, vec![], None)
 }
 
 /// Choose a folder.
 pub fn pick_folder(owner: isize, title: &str) -> Option<String> {
-    pick_inner(owner, false, true, title, vec![], None)
+    pick_inner(owner, false, true, false, title, vec![], None).into_iter().next()
 }
 
-fn pick_inner(owner: isize, save: bool, folder: bool, title: &str, filters: Vec<(String, String)>, default_name: Option<String>) -> Option<String> {
+fn pick_inner(owner: isize, save: bool, folder: bool, many: bool, title: &str, filters: Vec<(String, String)>, default_name: Option<String>) -> Vec<String> {
     let title = title.to_string();
     std::thread::spawn(move || unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
@@ -40,16 +45,24 @@ fn pick_inner(owner: isize, save: bool, folder: bool, title: &str, filters: Vec<
             }
         }
         let opts = dlg.GetOptions().unwrap_or_default();
-        let _ = dlg.SetOptions(opts | FOS_FORCEFILESYSTEM | if folder { FOS_PICKFOLDERS } else if save { FOS_OVERWRITEPROMPT } else { FOS_FILEMUSTEXIST });
+        let _ = dlg.SetOptions(opts | FOS_FORCEFILESYSTEM | if folder { FOS_PICKFOLDERS } else if save { FOS_OVERWRITEPROMPT } else { FOS_FILEMUSTEXIST } | if many { FOS_ALLOWMULTISELECT } else { Default::default() });
         let owner = if owner != 0 { Some(HWND(owner as _)) } else { None };
         dlg.Show(owner).ok()?;
-        let item = dlg.GetResult().ok()?;
-        let p = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
-        let s = p.to_string().ok();
-        CoTaskMemFree(Some(p.0 as _));
-        s
+        let path = |item: IShellItem| {
+            let p = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+            let s = p.to_string().ok();
+            CoTaskMemFree(Some(p.0 as _));
+            s
+        };
+        if many {
+            use windows::core::Interface;
+            let all = dlg.cast::<IFileOpenDialog>().ok()?.GetResults().ok()?;
+            return Some((0..all.GetCount().ok()?).filter_map(|i| path(all.GetItemAt(i).ok()?)).collect());
+        }
+        Some(path(dlg.GetResult().ok()?).into_iter().collect::<Vec<String>>())
     })
     .join()
     .ok()
     .flatten()
+    .unwrap_or_default()
 }

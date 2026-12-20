@@ -1,12 +1,13 @@
 <script lang="ts">
   // Details for the system tiles: top processes (CPU/RAM), live network chart, drives.
-  import { ArrowDown, ArrowUp, ExternalLink, HardDrive, Usb } from '@lucide/svelte'
+  import { ExternalLink, HardDrive, Usb } from '@lucide/svelte'
   import { invoke } from '@tauri-apps/api/core'
   import type { CardProps } from '../types'
   import Ring from './Ring.svelte'
   import Storage from './Storage.svelte'
   import Spark from '../../lib/ui/Spark.svelte'
-  import { gb, rate, spark, stats, useStats } from './stats.svelte'
+  import Network from './Network.svelte'
+  import { gb, stats, useStats } from './stats.svelte'
   let { item, act }: CardProps = $props()
   let pickedDrive = $state<string | undefined>(item.options.drive)
   const id = item.widget
@@ -17,15 +18,9 @@
   const max = $derived(Math.max(...list.map((p) => p.value), 1))
 </script>
 
-<div class="sc" class:wide={id === 'storage'}>
+<div class="sc" class:wide={id === 'storage' || id === 'network'}>
   {#if id === 'network'}
-    <div class="hdr"><span class="d"><ArrowDown size={14} /> {rate(s?.netDown ?? 0)}</span><span class="u"><ArrowUp size={14} /> {rate(s?.netUp ?? 0)}</span></div>
-    <svg viewBox="0 0 300 110" class="chart">
-      <path class="area" d={spark(stats.down, 300, 106) + (stats.down.length > 1 ? ' L300,110 L0,110 Z' : '')} />
-      <path class="line" d={spark(stats.down, 300, 106)} />
-      <path class="line up" d={spark(stats.up, 300, 106, Math.max(...stats.down, 1))} />
-    </svg>
-    <p class="muted">Last 2 minutes · all adapters except virtual ones</p>
+    <Network />
   {:else if id === 'storage'}
     <Storage picked={pickedDrive} onpick={(m) => { pickedDrive = m; act('set-options', { drive: m }) }} />
   {:else if id === 'drives'}
@@ -65,13 +60,6 @@
   .sc.wide { width: auto; padding: 16px; }
   .hdr { display: flex; align-items: center; gap: 12px; }
   .hdr strong { font: 600 18px var(--font-display); }
-  .hdr .d, .hdr .u { display: flex; align-items: center; gap: 4px; font-weight: 600; font-variant-numeric: tabular-nums; }
-  .hdr .u { color: #64d2ff; }
-  .chart { width: 100%; height: 110px; }
-  .chart.small { height: 50px; }
-  .chart .line { fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linejoin: round; }
-  .chart .line.up { stroke: #64d2ff; }
-  .chart .area { fill: var(--accent); opacity: 0.15; }
   ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
   li { display: grid; grid-template-columns: 1fr 80px 60px; align-items: center; gap: 8px; font-size: 12.5px; }
   .pn { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

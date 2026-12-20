@@ -105,6 +105,7 @@
         { label: 'Widgets…', action: 'widgets' },
         { label: 'Settings…', action: 'settings' },
         { separator: true },
+        { label: 'Restart Strata', action: 'restart' },
         { label: 'Quit Strata', action: 'quit', danger: true },
       ],
     })
@@ -127,7 +128,13 @@
     const edge = index <= last ? rects[index]!.left - gap / 2 : hi.right + gap / 2
     return { index, x: edge - (body?.getBoundingClientRect().left ?? 0) }
   }
+  /** The Phone tile takes files too: they're offered to the phone. */
+  function phoneAt(x: number) {
+    return items.find((i) => { const r = i.widget === 'phone' && frames[i.uid]?.getBoundingClientRect(); return r && x >= r.left && x <= r.right })
+  }
   function pinDropped(paths: string[], x: number) {
+    const phone = phoneAt(x)
+    if (phone) { invoke('phone_share', { paths }).then(() => ctx.openCard(phone, frames[phone.uid])).catch((e) => (note = String(e))); return }
     const slot = dropSlot(x)
     if (!slot) return
     const at = slot.index
@@ -310,6 +317,14 @@
         note = p.text; noteAction = p.action
         clearTimeout(noteTimer); noteTimer = setTimeout(() => (note = null), p.action ? 20000 : 7000)
       }),
+      // The Ask widget's keys were pressed: its card opens over its tile, or mid-dock when it isn't on the dock.
+      listen('ask:hotkey', () => {
+        if (!layout) return
+        reveal()
+        const it = items.find((i) => i.widget === 'ask'), el = it && frames[it.uid]
+        if (it && el) { el.scrollIntoView({ inline: 'nearest', block: 'nearest' }); ctx.openCard(it, el) }
+        else if (body) { const r = body.getBoundingClientRect(); ipc.cardOpen('hotkey:ask', 'ask', { x: r.left + r.width / 2 - 1, y: r.top, w: 2, h: r.height }) }
+      }),
       listen<{ uid: string; dock: string }>('card:shown', (e) => (activeUid = e.payload.dock === label ? e.payload.uid : null)),
       listen('card:closed', () => (activeUid = null)),
       listen<{ uid: string; action: string; data: any }>('card:action', (e) => {
@@ -317,6 +332,7 @@
         if (uid === 'dock') {
           if (action === 'menu:settings') invoke('open_settings').catch((e) => invoke('ui_error', { message: `open settings: ${e}` }))
           else if (action === 'menu:widgets') ipc.overlayOpen('widgets')
+          else if (action === 'menu:restart') invoke('restart')
           else if (action === 'menu:quit') invoke('quit')
           return
         }
@@ -324,6 +340,7 @@
         if (!item) return
         if (action === 'set-options') ctx.setOptions(item, data)
         else if (action === 'add-item') saveItems([...items, { uid: `${data.widget}-${Date.now().toString(36)}`, widget: data.widget, options: data.options ?? {} }])
+        else if (action === 'menu:restart') invoke('restart')
         else if (action === 'menu:remove') saveItems(items.filter((i) => i.uid !== uid))
         else if (action.startsWith('menu:')) registry[item.widget]?.onMenu?.(item, action.slice(5), ctx)
       }),

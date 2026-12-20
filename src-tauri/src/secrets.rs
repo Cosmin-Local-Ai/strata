@@ -6,7 +6,7 @@ use windows::core::{HSTRING, PWSTR};
 use windows::Win32::Security::Credentials::{CredDeleteW, CredFree, CredReadW, CredWriteW, CREDENTIALW, CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC};
 
 /// Only these names may be read/written from the UI.
-const ALLOWED: &[&str] = &["unsplash", "google-client", "google-token", "yahoo-imap", "openweather", "calendars"];
+const ALLOWED: &[&str] = &["unsplash", "giphy", "google-client", "google-token", "yahoo-imap", "openweather", "calendars"];
 
 fn target(name: &str) -> Result<HSTRING, String> {
     if !ALLOWED.contains(&name) && !crate::services::is_service_secret(name) {

@@ -38,7 +38,7 @@
   }
   function open(t: Shown) {
     // What a click on it in Windows does (its own link or argument), else the app.
-    if (t.target || t.launch) invoke('toast_activate', { target: t.target ?? '', launch: t.launch, activation: t.activation }).catch(() => {})
+    if (t.target || t.launch) invoke('toast_activate', { target: t.target ?? '', launch: t.launch, activation: t.activation, tag: t.tag }).catch(() => {})
     dismiss(t.id)
   }
   onMount(() => {

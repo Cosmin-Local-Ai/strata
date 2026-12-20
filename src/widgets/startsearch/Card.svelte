@@ -8,10 +8,10 @@
   import type { CardProps } from '../types'
   import { SETTINGS } from './settings'
   import { fitAt } from '../../lib/fit'
+  import { findFiles, score, type FileHit } from '../../lib/find'
   let { close }: CardProps = $props()
 
   type App = { name: string; target: string }
-  type FileHit = { path: string; name: string; folder: boolean }
   type Row = { kind: 'app' | 'setting' | 'file' | 'web'; name: string; sub: string; target: string; icon?: string; folder?: boolean }
 
   let q = $state('')
@@ -19,52 +19,18 @@
   let apps = $state<App[]>([])
   let files = $state<FileHit[]>([])
   let sel = $state(0)
-  let everything = false
   $effect(() => { input?.focus() })
   invoke<App[]>('start_apps').then((v) => (apps = v))
-  invoke<boolean>('everything_running').then((v) => (everything = v)).catch(() => {})
 
   // Recently launched from here float to the top of empty and matching results.
-  // Folders that hold Windows', programs' or tools' files rather than yours.
-  const SKIP_ROOT = new Set(['windows', 'program files', 'program files (x86)', 'programdata', 'system volume information', '$recycle.bin', 'recovery', 'msocache'])
-  const SKIP_ANY = new Set(['appdata', 'node_modules', '.git', '.cache', 'target', '.venv', '__pycache__'])
-  // Like Windows Search: your own folders. Inside your user folder anything but AppData and hidden
-  // folders; on other drives anything outside program, game and tool folders. No real path: skipped.
-  let home = ''
-  invoke<string>('folder_path', { which: 'downloads' }).then((d) => (home = d.replace(/[\\/][^\\/]+$/, '').toLowerCase())).catch(() => {})
-  const GAMES = new Set(['steam', 'steamlibrary', 'steamapps', 'epic games', 'riot games', 'windowsapps', 'xboxgames', 'games', 'ruby34-x64', 'python', 'msys64', 'cygwin64'])
-  const SYSTEM = { test: (p: string) => {
-    const l = p.toLowerCase()
-    if (!/^[a-z]:[\\/]/.test(l)) return true
-    const parts = l.split(/[\\/]/)
-    if (parts.slice(1, -1).some((x) => SKIP_ANY.has(x) || x.startsWith('.'))) return true
-    if (home && l.startsWith(home + '\\')) return false
-    if (SKIP_ROOT.has(parts[1] ?? '') || GAMES.has(parts[1] ?? '')) return true
-    // Elsewhere on the system drive (e.g. C:\Tools): only if the first folder isn't a program's.
-    return l.startsWith(home.slice(0, 2)) && parts.length > 2 && !/^(dev|projects|work|documents|data)$/.test(parts[1])
-  } }
   const KEY = 'startsearch:recent'
   const recent: string[] = (() => { try { return JSON.parse(localStorage.getItem(KEY) ?? '[]') } catch { return [] } })()
 
-  /** 0 = no match; higher = better (whole start > word start > anywhere, then initials). */
-  function score(name: string, extra = ''): number {
-    const n = name.toLowerCase(), t = q.trim().toLowerCase()
-    if (!t) return 0
-    if (n === t) return 100
-    if (n.startsWith(t)) return 90 - Math.min(20, n.length - t.length) / 4
-    if (n.split(/[\s\-_.]+/).some((w) => w.startsWith(t))) return 70
-    const initials = n.split(/[\s\-_.]+/).map((w) => w[0]).join('')
-    if (t.length >= 2 && initials.startsWith(t)) return 60
-    if (n.includes(t)) return 50
-    // Keywords match at word starts only ("word" must not find "password").
-    if (extra && t.split(/\s+/).every((w) => extra.split(' ').some((k) => k.startsWith(w)))) return 30
-    return 0
-  }
   const bump = (s: number, target: string) => s + (recent.includes(target) ? 15 - recent.indexOf(target) : 0)
 
-  const appRows = $derived(apps.map((a) => ({ a, s: bump(score(a.name), a.target) })).filter((x) => x.s > 0).sort((x, y) => y.s - x.s).slice(0, 6)
+  const appRows = $derived(apps.map((a) => ({ a, s: bump(score(q, a.name), a.target) })).filter((x) => x.s > 0).sort((x, y) => y.s - x.s).slice(0, 6)
     .map(({ a }): Row => ({ kind: 'app', name: a.name, sub: 'App', target: a.target, icon: a.target })))
-  const setRows = $derived(SETTINGS.map((p) => ({ p, s: score(p.name, p.words) })).filter((x) => x.s > 0).sort((x, y) => y.s - x.s).slice(0, 4)
+  const setRows = $derived(SETTINGS.map((p) => ({ p, s: score(q, p.name, p.words) })).filter((x) => x.s > 0).sort((x, y) => y.s - x.s).slice(0, 4)
     .map(({ p }): Row => ({ kind: 'setting', name: p.name, sub: p.uri.startsWith('ms-settings') ? 'Settings' : 'System tool', target: p.uri })))
   const fileRows = $derived(files.slice(0, 6).map((f): Row => ({ kind: 'file', name: f.name, sub: f.path.replace(/\\[^\\]*$/, ''), target: f.path, icon: f.folder ? undefined : f.path, folder: f.folder })))
   const webRow = $derived<Row[]>(q.trim() ? [{ kind: 'web', name: q.trim(), sub: 'Search the web', target: `https://www.google.com/search?q=${encodeURIComponent(q.trim())}` }] : [])
@@ -96,13 +62,8 @@
     if (t.length < 2) { files = []; return }
     ft = setTimeout(async () => {
       try {
-        const r = everything ? await invoke<FileHit[]>('everything_search', { query: t, max: 60 }) : await invoke<FileHit[]>('quick_files', { query: t, max: 8 })
-        // Your files, not Windows' own: skip system, program and app-data folders.
-        // Names match at word starts, like Windows Search ("word" finds "Word report", not "password").
-        const words = t.toLowerCase().split(/\s+/)
-        const tokens = (n: string) => n.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
-        const fits = (n: string) => { const tk = tokens(n); return words.every((w) => tk.some((x) => x.startsWith(w))) }
-        if (q.trim() === t) files = r.filter((f) => !SYSTEM.test(f.path) && fits(f.name)).slice(0, 8)
+        const r = await findFiles(t)
+        if (q.trim() === t) files = r
       } catch { files = [] }
     }, 140)
   })

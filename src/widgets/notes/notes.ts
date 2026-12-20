@@ -1,5 +1,6 @@
 export type Note = { id: string; title: string; html?: string; text?: string; updated: number | string | null }
-export type NotesFile = { notes: Note[] }
+/** `manual`: the notes were put in order by hand; they stay in the file's order (else newest edit first). */
+export type NotesFile = { notes: Note[]; manual?: boolean }
 
 /** Older notes may be stored as HTML; Strata edits plain text. Convert once, on first edit. */
 export function noteText(n: Note): string {

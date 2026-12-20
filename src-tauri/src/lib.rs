@@ -1,9 +1,13 @@
+mod ai;
 mod capture;
 mod cards;
+mod gif;
 mod google;
 mod local;
 mod mail;
+mod phone;
 mod services;
+mod tempclean;
 mod toggles;
 mod notices;
 mod toasts;
@@ -98,7 +102,7 @@ fn handle_shell_event(app: &tauri::AppHandle, ev: ShellEvent) {
             state.docks.forget_appbars();
             state.docks.sync();
         }
-        ShellEvent::Resumed | ShellEvent::Unlocked => schedule_sync(app),
+        ShellEvent::Resumed | ShellEvent::Unlocked => { shell::switcher::rehook(); schedule_sync(app) }
     }
 }
 
@@ -122,7 +126,7 @@ fn schedule_sync(app: &tauri::AppHandle) {
 }
 
 /// `strata <command>`: actions you can bind in whkd (brief §5, optional).
-///   settings · quit · power · komorebi-start · komorebi-stop · komorebi-restart · reload
+///   settings · quit · restart · power · komorebi-start · komorebi-stop · komorebi-restart · reload
 fn cli_command(app: &tauri::AppHandle, argv: &[String]) {
     let Some(cmd) = argv.get(1).map(|s| s.trim_start_matches('-').to_lowercase()) else { return };
     log::info!("cli command: {cmd}");
@@ -136,6 +140,7 @@ fn cli_command(app: &tauri::AppHandle, argv: &[String]) {
             });
         }
         "quit" | "exit" => app.exit(0),
+        "restart" => commands::restart(h),
         "close" => {
             let st = app.state::<AppState>();
             st.cards.overlay_close(app);
@@ -159,8 +164,24 @@ fn cli_command(app: &tauri::AppHandle, argv: &[String]) {
     }
 }
 
+/// `--after <pid>` (a restart): wait until that Strata has gone, or this one would only hand it its
+/// command line and quit (one Strata at a time).
+fn wait_for_previous() {
+    let mut a = std::env::args().skip(1);
+    if a.next().as_deref() != Some("--after") { return }
+    let Some(pid) = a.next().and_then(|p| p.parse().ok()) else { return };
+    use windows::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
+    unsafe {
+        if let Ok(h) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
+            WaitForSingleObject(h, 15_000);
+            let _ = windows::Win32::Foundation::CloseHandle(h);
+        }
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    wait_for_previous();
     system::env::init();
     let app = tauri::Builder::default()
         // One Strata at a time. A second `strata.exe <command>` forwards the command (for whkd bindings).
@@ -171,6 +192,7 @@ pub fn run() {
         .plugin(tauri_plugin_log::Builder::default().level(log::LevelFilter::Info).max_file_size(1_000_000).rotation_strategy(tauri_plugin_log::RotationStrategy::KeepSome(3)).build())
         .register_asynchronous_uri_scheme_protocol("icon", |_ctx, request, responder| commands::icon_protocol(request, responder))
         .register_asynchronous_uri_scheme_protocol("thumb", |_ctx, request, responder| commands::thumb_protocol(request, responder))
+        .register_asynchronous_uri_scheme_protocol("shot", |_ctx, request, responder| shell::switcher::shot_protocol(request, responder))
         .invoke_handler(tauri::generate_handler![
             dock_layout, glass_rect, dock_region, glass_debug, taskbar_status,
             commands::settings_get, commands::settings_set_items, commands::card_open, commands::card_ready,
@@ -180,7 +202,7 @@ pub fn run() {
             commands::media_state, commands::media_control, commands::media_seek, commands::audio_state,
             commands::audio_set_volume, commands::audio_set_mute, commands::wifi_state, commands::net_info, commands::wifi_networks, commands::wifi_connect, commands::eq_rect, commands::windows_list, commands::window_activate, commands::window_close, commands::gallery_state, commands::gallery_pictures, commands::gallery_apply, commands::previews_set, commands::card_close_if, commands::preview_hover, commands::settings_reset, commands::secret_has, commands::secret_set, commands::secret_delete, commands::download_wallpaper, commands::http_get, commands::wallpaper_change_now, commands::tray_icons, commands::tray_click, commands::card_sticky, commands::we_control, commands::we_playlist, commands::audio_set_default, commands::audio_sessions, commands::audio_session_set,
             commands::sys_stats, commands::recycle_bin, commands::recycle_bin_empty, commands::theme_is_light, commands::theme_set_light,
-            commands::mic_muted, commands::mic_set_muted, commands::sys_action, commands::kb_layouts, commands::kb_set_layout, commands::battery, commands::launch_admin, commands::reveal, commands::audio_devices, commands::audio_device_set, commands::everything_search, commands::everything_running, commands::api, commands::google_connect, commands::google_status, commands::google_disconnect, commands::yahoo_login, commands::yahoo_mail, commands::yahoo_disconnect, commands::opencode_usage, commands::claude_models, commands::screen_time, commands::whatsapp, commands::folder_list, commands::clock_12h, commands::toast_layout, commands::toast_push, commands::notices_list, commands::notices_clear, commands::toast_activate, commands::toast_pending, commands::storage_scan, commands::storage_scan_cached, commands::update_pending, commands::open_update, commands::folder_path, commands::toggles_get, commands::toggle_set, commands::brightness_get, commands::brightness_set, commands::capture_screen, commands::capture_window, commands::capture_region_begin, commands::capture_region_finish, commands::capture_region_cancel, commands::clipboard_text, commands::capture_temp_path, commands::calendars_list, commands::calendars_add, commands::calendars_remove, commands::calendars_fetch, commands::flow_toggle, commands::gamma_set, commands::gamma_reset, commands::autostart_get, commands::autostart_set, commands::capture_save_set, commands::vault_list, commands::vault_state, commands::vault_unlock, commands::vault_lock, commands::vault_save, commands::vault_delete, commands::vault_reveal, commands::vault_copy, commands::vault_generate, commands::default_player, commands::vault_lock_info, commands::vault_reset_master, commands::vault_set_master, commands::vault_import, commands::vault_export, commands::vault_health, commands::vault_attach, commands::vault_file_save, commands::vault_file_remove, commands::vault_passphrase, commands::pick_file, commands::office_apps, commands::project_action, commands::project_detect, commands::project_clone, commands::pick_folder, commands::terminal_run, commands::terminal_info, commands::start_apps, commands::google_client_saved, commands::quick_files, commands::save_text_as, commands::ui_error
+            commands::mic_muted, commands::mic_set_muted, commands::sys_action, commands::kb_layouts, commands::kb_set_layout, commands::battery, commands::launch_admin, commands::reveal, commands::audio_devices, commands::audio_device_set, commands::everything_search, commands::everything_running, commands::api, commands::google_connect, commands::google_status, commands::google_disconnect, commands::yahoo_login, commands::yahoo_mail, commands::yahoo_disconnect, commands::opencode_usage, commands::claude_models, commands::screen_time, commands::whatsapp, commands::folder_list, commands::clock_12h, commands::toast_layout, commands::toast_push, commands::notices_list, commands::notices_clear, commands::toast_activate, commands::toast_pending, commands::storage_scan, commands::storage_scan_cached, commands::update_pending, commands::open_update, commands::folder_path, commands::toggles_get, commands::toggle_set, commands::brightness_get, commands::brightness_set, commands::capture_screen, commands::capture_window, commands::capture_region_begin, commands::capture_region_finish, commands::capture_region_cancel, commands::clipboard_text, commands::capture_temp_path, commands::calendars_list, commands::calendars_add, commands::calendars_remove, commands::calendars_fetch, commands::flow_toggle, commands::gamma_set, commands::gamma_reset, commands::autostart_get, commands::autostart_set, commands::capture_save_set, commands::vault_list, commands::vault_state, commands::vault_unlock, commands::vault_lock, commands::vault_save, commands::vault_delete, commands::vault_reveal, commands::vault_copy, commands::vault_generate, commands::default_player, commands::vault_lock_info, commands::vault_reset_master, commands::vault_set_master, commands::vault_import, commands::vault_export, commands::vault_health, commands::vault_attach, commands::vault_file_save, commands::vault_file_remove, commands::vault_passphrase, commands::pick_file, commands::office_apps, commands::project_action, commands::project_detect, commands::project_clone, commands::pick_folder, commands::terminal_run, commands::terminal_info, commands::start_apps, commands::google_client_saved, commands::quick_files, commands::save_text_as, commands::ui_error, commands::restart, commands::switcher_view, commands::switcher_ready, commands::switcher_pick, commands::switcher_step, commands::switcher_close, commands::switcher_cancel, commands::ask_hotkey_ok, commands::ai_servers, commands::ai_ask, commands::ai_stop, commands::gif_search, commands::gif_save, commands::gif_import, commands::gif_recent, commands::phone_state, commands::phone_start, commands::phone_stop, commands::phone_share, commands::phone_unshare, commands::phone_forget, commands::phone_inbox, commands::pick_files, commands::net_ping, commands::net_usage, commands::net_speed_test, commands::temp_scan, commands::temp_clean
         ])
         .on_window_event(|window, event| {
             // Drops onto the dock (pin by drag and drop): logged, to see whether Windows delivers them.
@@ -316,6 +338,7 @@ pub fn run() {
             }
             gamemode::install_foreground_hook();
             shell::unclip::install();
+            shell::switcher::start(app.handle().clone());
             let h = app.handle().clone();
             gamemode::start(settings.yield_apps.clone(), settings.yield_for_steam_games, move |st| {
                 let st = st.clone();
@@ -323,6 +346,7 @@ pub fn run() {
                 let _ = h.run_on_main_thread(move || {
                     let state = h2.state::<AppState>();
                     YIELDING.store(st.active, std::sync::atomic::Ordering::Relaxed);
+                    shell::switcher::FULLSCREEN.store(!st.fullscreen_monitors.is_empty(), std::sync::atomic::Ordering::Relaxed);
                     state.docks.for_each_glass(|g| g.set_yield(st.active));
                     state.docks.set_fullscreen_monitors(&st.fullscreen_monitors);
                     let _ = h2.emit("dock:yield", &st);

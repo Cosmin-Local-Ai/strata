@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="referrer" content="no-referrer"><title>Strata</title>
+<style>
+:root{color-scheme:light dark;--bg:#f2f2f7;--card:#fff;--fg:#111;--dim:#6b6b73;--line:#e3e3e8;--acc:#0a84ff}
+@media(prefers-color-scheme:dark){:root{--bg:#0d0d10;--card:#1c1c21;--fg:#f4f4f6;--dim:#9a9aa3;--line:#2c2c33}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;padding:max(18px,env(safe-area-inset-top)) 16px 32px;max-width:560px;margin-inline:auto}
+h1{font-size:22px;margin:6px 2px 2px}h2{font-size:16px;margin:0 0 10px}.dim{color:var(--dim);font-size:14px}header{margin-bottom:16px}
+section{background:var(--card);border-radius:18px;padding:16px;margin-bottom:14px}
+.big{display:block;width:100%;text-align:center;background:var(--acc);color:#fff;border:0;border-radius:14px;padding:15px;font-family:inherit;font-size:17px;font-weight:600;line-height:1.2}
+.big:active{opacity:.8}input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
+textarea{width:100%;min-height:74px;border:1px solid var(--line);border-radius:12px;background:transparent;color:inherit;font:inherit;padding:10px;resize:vertical}
+.second{margin-top:8px;background:transparent;color:var(--acc);border:1px solid var(--line)}
+ul{list-style:none;margin:0;padding:0}li{padding:11px 0;border-top:1px solid var(--line)}li:first-child{border-top:0}
+li a{display:flex;justify-content:space-between;gap:12px;color:inherit;text-decoration:none}li b{font-weight:500;overflow-wrap:anywhere}li span{color:var(--dim);white-space:nowrap}
+.bar{height:5px;border-radius:3px;background:var(--line);margin-top:7px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--acc)}
+.ok{color:#30b350}.bad{color:#ff453a}
+</style></head><body>
+<header><h1 id="pc">Your PC</h1><div class="dim" id="st">Connected over your Wi-Fi</div></header>
+<section><h2>Send to the PC</h2><label class="big" for="f">Choose photos or files</label><input id="f" type="file" multiple><ul id="up"></ul></section>
+<section><h2>Send text or a link</h2><textarea id="t" placeholder="It goes to the PC's clipboard" aria-label="Text to send"></textarea><button class="big second" id="s">Send text</button></section>
+<section><h2>From the PC</h2><ul id="down"></ul></section>
+<script>
+const base=location.pathname,$=i=>document.getElementById(i),size=b=>b>1e9?(b/1e9).toFixed(1)+' GB':b>1e6?(b/1e6).toFixed(1)+' MB':Math.max(1,Math.round(b/1e3))+' KB'
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
+let q=Promise.resolve()
+function send(file){const li=el('li'),r=el('div');r.style.cssText='display:flex;justify-content:space-between;gap:12px';const n=el('b','',file.name),s=el('span','','Waiting'),bar=el('div','bar'),i=el('i');bar.append(i);r.append(n,s);li.append(r,bar);$('up').prepend(li)
+ q=q.then(()=>new Promise(done=>{const x=new XMLHttpRequest();x.open('PUT',base+'up?name='+encodeURIComponent(file.name));x.upload.onprogress=e=>{const p=e.loaded/e.total*100;i.style.width=p+'%';s.textContent=Math.round(p)+'%'}
+ x.onload=()=>{const ok=x.status==200;s.textContent=ok?'Sent':'Failed';s.className=ok?'ok':'bad';bar.remove();done()};x.onerror=()=>{s.textContent='Lost the PC';s.className='bad';bar.remove();done()};x.send(file)}))}
+$('f').onchange=e=>{[...e.target.files].forEach(send);e.target.value=''}
+$('s').onclick=async()=>{const v=$('t').value;if(!v.trim())return;const b=$('s');try{const r=await fetch(base+'text',{method:'POST',body:v});if(!r.ok)throw 0;$('t').value='';b.textContent='Sent'}catch{b.textContent='Could not send'}setTimeout(()=>b.textContent='Send text',1500)}
+let was='';async function load(){try{const j=await(await fetch(base+'list')).json();$('pc').textContent=j.pc;$('st').textContent='Connected over your Wi-Fi';const k=JSON.stringify(j.files);if(k!==was){was=k;const u=$('down');u.textContent='';for(const f of j.files){const li=el('li'),a=el('a');a.href=base+'f/'+f.id;a.setAttribute('download',f.name);a.append(el('b','',f.name),el('span','',size(f.size)));li.append(a);u.append(li)}if(!j.files.length)u.append(el('li','dim','Nothing yet. Add files in the Phone widget on the PC.'))}}catch{$('st').textContent='Sharing has stopped on the PC. Start it again and scan the new code.'}}
+load();setInterval(()=>document.hidden||load(),3000)
+</script></body></html>

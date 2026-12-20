@@ -39,7 +39,7 @@ const githubActivity: Adapter = {
     for (const c of days) { run = c > 0 ? run + 1 : 0; longest = Math.max(longest, run) }
     return {
       value: `${streak} d`, label: 'streak', grid: days, open: `https://github.com/${d.viewer.login}`,
-      stats: [{ label: 'This year', value: abbr(cal.totalContributions) }, { label: 'Current streak', value: `${streak} days` }, { label: 'Longest streak', value: `${longest} days` }, { label: 'Today', value: String(days[days.length - 1] ?? 0) }],
+      stats: [{ label: 'This year', value: abbr(cal.totalContributions) }, { label: 'Current streak', value: `${streak} ${streak === 1 ? 'day' : 'days'}` }, { label: 'Longest streak', value: `${longest} ${longest === 1 ? 'day' : 'days'}` }, { label: 'Today', value: String(days[days.length - 1] ?? 0) }],
     }
   },
 }

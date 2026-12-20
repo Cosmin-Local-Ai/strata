@@ -5,6 +5,7 @@ import Dock from './dock/Dock.svelte'
 import OverlayHost from './card/OverlayHost.svelte'
 import Settings from './settings/Settings.svelte'
 import Toasts from './notices/Toasts.svelte'
+import Switcher from './card/Switcher.svelte'
 import { invoke } from '@tauri-apps/api/core'
 
 // Uncaught errors go to Strata.log, so a broken widget can be found from the log alone.
@@ -21,7 +22,7 @@ window.addEventListener('contextmenu', (e) => {
 
 // One bundle, three surfaces: dock windows, the shared card/menu window (#card), the full-screen panel (#overlay).
 const target = document.getElementById('app')!
-const surfaces: Record<string, any> = { '#card': CardHost, '#overlay': OverlayHost, '#settings': Settings, '#toast': Toasts }
+const surfaces: Record<string, any> = { '#card': CardHost, '#overlay': OverlayHost, '#settings': Settings, '#toast': Toasts, '#switcher': Switcher }
 let app: any
 try { app = mount(surfaces[location.hash] ?? Dock, { target }) } catch (e: any) { report(`mount failed: ${e?.stack ?? e}`); throw e }
 

@@ -11,6 +11,7 @@ tile and a card opens right there to do things, instead of sending you to Window
   Steam games and apps you choose).
 - **Glass that stays out of the GPU.** The glass effect renders on the CPU (WARP), so game overlays
   and GPU tools are never triggered.
+- **Ask.** Search, sums, commands ("volume 30") and your own local AI in one box.
 - **Private by design.** No account, no telemetry, no server. Keys and passwords live in Windows
   Credential Manager; each online widget talks only to its own service, and only once it is on your
   dock.
@@ -52,6 +53,7 @@ Strata works on its own; these make some widgets light up:
 | [Flow Launcher](https://www.flowlauncher.com/) | Flow Launcher widget | |
 | [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | Temperature widget | Turn on *Options → Remote Web Server* (port 8085). |
 | [Wallpaper Engine](https://www.wallpaperengine.io/) | Wallpaper Gallery (your workshop items, playlists, controls) | Pictures and Unsplash work without it. |
+| [Basalt](https://github.com/jesdga95/basalt), llama.cpp, LM Studio, Ollama | Ask widget (AI answers) | Any OpenAI-compatible server on this PC; found by itself. |
 | Windows Hello | Vault widget unlock | Without Hello the vault still opens (protected by your Windows sign-in). |
 | Claude Code / Codex CLI | Claude and ChatGPT usage widgets | Uses the sign-in already on your PC, read-only. |
 
@@ -93,7 +95,7 @@ npx tauri build --no-bundle                             # src-tauri\target\relea
 (`npx tauri signer generate`) in `TAURI_SIGNING_PRIVATE_KEY`. Releases are built by
 `.github/workflows/release.yml` when a `v*` tag is pushed.
 
-Command line (also handy for hotkeys): `strata.exe settings | widgets | power | reload | quit`.
+Command line (also handy for hotkeys): `strata.exe settings | widgets | power | reload | restart | quit`.
 
 ## Project layout
 

@@ -12,6 +12,7 @@ pub mod env;
 pub mod stats;
 pub mod net;
 pub mod netinfo;
+pub mod netmeter;
 pub mod previews;
 pub mod thumbs;
 pub mod tray;

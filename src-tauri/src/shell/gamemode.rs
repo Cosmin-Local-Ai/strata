@@ -73,7 +73,7 @@ pub fn process_path(pid: u32) -> String {
 /// Full-screen *overlays* that are not games: snipping, colour pickers, launchers.
 pub fn is_overlay_tool(exe: &str) -> bool {
     const TOOLS: &[&str] = &["screenclippinghost.exe", "snippingtool.exe", "screensketch.exe", "flow.launcher.exe", "powertoys.powerlauncher.exe",
-        "powertoys.colorpickerui.exe", "powertoys.screenruler.exe", "sharex.exe", "greenshot.exe", "lightshot.exe", "flameshot.exe", "textinputhost.exe"];
+        "powertoys.colorpickerui.exe", "powertoys.screenruler.exe", "sharex.exe", "greenshot.exe", "lightshot.exe", "flameshot.exe", "textinputhost.exe", "pickerhost.exe"];
     TOOLS.contains(&exe.to_ascii_lowercase().as_str())
 }
 
@@ -147,6 +147,8 @@ impl Evaluator {
     }
 
     fn notification_state(&self, reasons: &mut BTreeSet<String>) {
+        // Our Alt+Tab panel covers the screen without taking focus: Windows reports that as "busy" too.
+        if super::switcher::just_open() { return; }
         // Same for screen-snipping and launcher overlays.
         unsafe {
             let fg = GetForegroundWindow();

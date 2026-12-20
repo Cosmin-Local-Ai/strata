@@ -213,6 +213,8 @@ pub fn list_folder(which: &str, limit: usize) -> Result<Vec<Entry>, String> {
         let name = e.file_name().to_string_lossy().to_string();
         if name.starts_with('.') || name.eq_ignore_ascii_case("desktop.ini") { return None }
         if which == "recent" && !name.to_ascii_lowercase().ends_with(".lnk") { return None }
+        // Windows also notes its own app links there (ms-screenclip:, ms-gamingoverlay:): not your files.
+        if which == "recent" && name.starts_with("ms-") { return None }
         Some(Entry {
             path: e.path().to_string_lossy().into(),
             name: if which == "recent" { name.trim_end_matches(".lnk").to_string() } else { name },

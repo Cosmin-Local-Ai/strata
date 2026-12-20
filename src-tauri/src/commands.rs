@@ -144,7 +144,7 @@ pub const CARD_LABEL: &str = cards::LABEL;
 pub static CARD_FOCUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub static OVERLAY_FOCUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-fn percent_decode(s: &str) -> String {
+pub fn percent_decode(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
@@ -224,6 +224,7 @@ pub async fn settings_update(app: AppHandle, patch: serde_json::Value) -> R<Sett
         // Recreated with the new backdrop next time it opens.
         if let Some(w) = app.get_webview_window(crate::cards::POWER) { let _ = w.destroy(); }
     }
+    if before.alt_tab != s.alt_tab || before.ask_hotkey != s.ask_hotkey { crate::shell::switcher::apply(&app) }
     let h = app.clone();
     let _ = app.run_on_main_thread(move || {
         let st = h.state::<AppState>();
@@ -311,13 +312,131 @@ pub async fn notices_clear(ids: Option<Vec<String>>, all: Option<bool>) { crate:
 
 /// A click on a notification (Strata's banner or the Notifications widget). Own STA thread like `launch`.
 #[tauri::command]
-pub async fn toast_activate(target: String, launch: Option<String>, activation: Option<String>) -> R<()> {
+pub async fn toast_activate(app: AppHandle, target: String, launch: Option<String>, activation: Option<String>, tag: Option<String>) -> R<()> {
     let (tx, rx) = std::sync::mpsc::channel();
+    let t = target.clone();
     std::thread::spawn(move || {
         unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED); }
-        let _ = tx.send(crate::notices::activate(&target, launch.as_deref().unwrap_or(""), activation.as_deref().unwrap_or("")));
+        let _ = tx.send(crate::notices::activate(&t, launch.as_deref().unwrap_or(""), activation.as_deref().unwrap_or(""), tag.as_deref().unwrap_or("")));
     });
-    rx.recv_timeout(std::time::Duration::from_secs(8)).unwrap_or(Ok(()))
+    let Some(aumid) = rx.recv_timeout(std::time::Duration::from_secs(8)).unwrap_or(Ok(None))? else { return Ok(()) };
+    // The app has the click; make sure its window is really in front (it may sit on another komorebi
+    // workspace, be minimised, or have been closed to the tray, where only starting it again shows it).
+    let exe = crate::system::startapps::apps().into_iter().find(|a| a.target.eq_ignore_ascii_case(&target)).map(|a| a.exe.to_lowercase()).unwrap_or_default();
+    let exe = exe.rsplit(['\\', '/']).next().unwrap_or("").to_string();
+    let mine = |w: &crate::system::winlist::AppWindow| w.aumid.eq_ignore_ascii_case(&aumid) || (!exe.is_empty() && w.exe.to_lowercase().ends_with(&format!("\\{exe}")));
+    for i in 0..12 {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let wins = crate::system::winlist::enumerate();
+        if wins.iter().any(|w| w.foreground && mine(w)) { return Ok(()) }
+        if let Some(w) = wins.iter().find(|w| mine(w)) {
+            // A moment for the app to do it itself.
+            if i >= 2 { bring_forward(&app, w.hwnd); return Ok(()) }
+        }
+    }
+    system::launch(&target, None)
+}
+
+/// Bring a window forward; if komorebi has it on another workspace, that workspace comes first.
+pub fn bring_forward(app: &AppHandle, hwnd: i64) {
+    let at = komorebi_place(app, hwnd);
+    crate::system::winlist::activate(hwnd, false, at);
+}
+fn komorebi_place(app: &AppHandle, hwnd: i64) -> Option<(usize, usize)> {
+    let st = app.state::<AppState>();
+    let k = st.kstate.lock().unwrap();
+    k.monitors.iter().find_map(|m| {
+        m.workspaces.iter().find(|w| w.windows.iter().any(|x| x.hwnd == hwnd)).filter(|w| w.index != m.focused_workspace).map(|w| (m.index, w.index))
+    })
+}
+
+// ---------------------------------------------------------------- Alt+Tab switcher, Ask hotkey
+#[tauri::command]
+pub fn switcher_view() -> crate::shell::switcher::View { crate::shell::switcher::view() }
+#[tauri::command]
+pub fn switcher_ready(app: AppHandle) { crate::shell::switcher::ready(&app) }
+#[tauri::command]
+pub fn switcher_pick(index: usize, commit: bool) { crate::shell::switcher::pick(index, commit) }
+#[tauri::command]
+pub fn switcher_step(by: i32) { crate::shell::switcher::step(by) }
+#[tauri::command]
+pub fn switcher_close(index: usize) { crate::shell::switcher::close_at(index) }
+#[tauri::command]
+pub fn switcher_cancel() { crate::shell::switcher::cancel() }
+/// False when another program already uses the Ask widget's keys.
+#[tauri::command]
+pub fn ask_hotkey_ok() -> bool { crate::shell::switcher::HOTKEY_OK.load(std::sync::atomic::Ordering::SeqCst) }
+
+// ---------------------------------------------------------------- Ask widget: local AI
+#[tauri::command]
+pub async fn ai_servers(app: AppHandle) -> Vec<crate::ai::Server> { tauri::async_runtime::spawn_blocking(move || crate::ai::servers(&app)).await.unwrap_or_default() }
+#[tauri::command]
+pub async fn ai_ask(app: AppHandle, id: String, messages: serde_json::Value) -> R<String> {
+    tauri::async_runtime::spawn_blocking(move || crate::ai::ask(&app, &id, messages)).await.map_err(|e| e.to_string())?
+}
+#[tauri::command]
+pub fn ai_stop() { crate::ai::stop() }
+
+// ---------------------------------------------------------------- GIF widget
+#[tauri::command]
+pub async fn gif_search(query: String, offset: Option<u32>) -> R<crate::gif::Results> {
+    tauri::async_runtime::spawn_blocking(move || crate::gif::search(&query, offset.unwrap_or(0))).await.map_err(|e| e.to_string())?
+}
+#[tauri::command]
+pub async fn gif_save(url: String) -> R<String> { tauri::async_runtime::spawn_blocking(move || crate::gif::save(&url)).await.map_err(|e| e.to_string())? }
+#[tauri::command]
+pub async fn gif_import(path: String) -> R<String> { crate::gif::import(&path) }
+#[tauri::command]
+pub fn gif_recent(state: State<AppState>) -> Vec<String> {
+    let used: Vec<String> = state.store.get().items.iter().filter(|i| i.widget == "gif").filter_map(|i| i.options["file"].as_str().map(String::from)).collect();
+    crate::gif::recent(&used)
+}
+
+// ---------------------------------------------------------------- Phone widget
+#[tauri::command]
+pub fn phone_state() -> crate::phone::State { crate::phone::state() }
+#[tauri::command]
+pub async fn phone_start(app: AppHandle) -> R<crate::phone::State> { crate::phone::start(&app) }
+#[tauri::command]
+pub async fn phone_stop(app: AppHandle) { crate::phone::stop(&app) }
+#[tauri::command]
+pub async fn phone_share(app: AppHandle, paths: Vec<String>) -> R<crate::phone::State> { crate::phone::share(&app, paths) }
+#[tauri::command]
+pub fn phone_unshare(app: AppHandle, id: String) { crate::phone::unshare(&app, &id) }
+#[tauri::command]
+pub fn phone_forget(app: AppHandle) { crate::phone::forget(&app) }
+#[tauri::command]
+pub fn phone_inbox() -> String { crate::phone::inbox().to_string_lossy().into() }
+#[tauri::command]
+pub async fn pick_files(app: AppHandle, window: WebviewWindow, title: String) -> Vec<String> {
+    let h = window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+    let st = app.state::<AppState>();
+    let was = st.cards.sticky.swap(true, std::sync::atomic::Ordering::SeqCst);
+    let r = crate::dialog::pick_files(h, &title);
+    st.cards.sticky.store(was, std::sync::atomic::Ordering::SeqCst);
+    r
+}
+
+// ---------------------------------------------------------------- Network widget
+#[tauri::command]
+pub async fn net_ping() -> crate::system::netmeter::Ping { tauri::async_runtime::spawn_blocking(crate::system::netmeter::ping).await.unwrap_or_default() }
+#[tauri::command]
+pub fn net_usage() -> std::collections::BTreeMap<String, crate::system::netmeter::Used> { crate::system::netmeter::usage() }
+#[tauri::command]
+pub async fn net_speed_test(app: AppHandle) -> R<(f64, f64)> { tauri::async_runtime::spawn_blocking(move || crate::system::netmeter::speed_test(&app)).await.map_err(|e| e.to_string())? }
+
+// ---------------------------------------------------------------- temporary files
+#[tauri::command]
+pub async fn temp_scan() -> crate::tempclean::Temp { tauri::async_runtime::spawn_blocking(crate::tempclean::scan).await.unwrap_or_default() }
+#[tauri::command]
+pub async fn temp_clean() -> crate::tempclean::Temp { tauri::async_runtime::spawn_blocking(crate::tempclean::clean).await.unwrap_or_default() }
+
+/// Restart Strata: start it again, told to wait until this one has gone (single instance), then quit
+/// the normal way, so the taskbar and AppBars are handed over cleanly.
+#[tauri::command]
+pub fn restart(app: AppHandle) {
+    let r = std::env::current_exe().and_then(|exe| std::process::Command::new(exe).args(["--after", &std::process::id().to_string()]).spawn());
+    match r { Ok(_) => { log::info!("restarting"); app.exit(0) } Err(e) => log::error!("restart: {e}") }
 }
 
 /// Storage widget: size what fills a drive (progress as `storage:scan` events).
@@ -434,16 +553,8 @@ pub fn windows_list() -> Vec<crate::system::winlist::AppWindow> {
 /// workspace, that workspace is focused first.
 #[tauri::command]
 pub async fn window_activate(app: AppHandle, hwnd: i64, toggle: bool) {
-    let loc = {
-        let st = app.state::<AppState>();
-        let k = st.kstate.lock().unwrap();
-        k.monitors.iter().find_map(|m| {
-            m.workspaces.iter().find(|w| w.windows.iter().any(|x| x.hwnd == hwnd))
-                .filter(|w| w.index != m.focused_workspace)
-                .map(|w| (m.index, w.index))
-        })
-    };
-    crate::system::winlist::activate(hwnd, toggle, loc);
+    let at = komorebi_place(&app, hwnd);
+    crate::system::winlist::activate(hwnd, toggle, at);
 }
 
 #[tauri::command]
@@ -487,7 +598,8 @@ pub fn thumb_protocol(request: tauri::http::Request<Vec<u8>>, responder: tauri::
         let w = uri.query().and_then(|q| q.split('&').find_map(|kv| kv.strip_prefix("w="))).and_then(|v| v.parse().ok()).unwrap_or(320);
         // raw=1: the file as is, never cached (the region-capture still image).
         if uri.query().is_some_and(|q| q.split('&').any(|kv| kv == "raw=1")) {
-            let resp = match std::fs::read(&path) { Ok(b) => tauri::http::Response::builder().header("Content-Type", "image/png").header("Cache-Control", "no-store").body(b), Err(_) => tauri::http::Response::builder().status(404).body(Vec::new()) };
+            let kind = match path.rsplit('.').next().unwrap_or("").to_lowercase().as_str() { "gif" => "image/gif", "webp" => "image/webp", "jpg" | "jpeg" => "image/jpeg", _ => "image/png" };
+            let resp = match std::fs::read(&path) { Ok(b) => tauri::http::Response::builder().header("Content-Type", kind).header("Cache-Control", "no-store").body(b), Err(_) => tauri::http::Response::builder().status(404).body(Vec::new()) };
             responder.respond(resp.unwrap());
             return;
         }
@@ -539,6 +651,7 @@ pub async fn settings_reset(app: AppHandle) -> R<Settings> {
         s.displays = keep_displays;
     });
     let _ = app.emit("settings:changed", &s);
+    crate::shell::switcher::apply(&app);
     let rebuild = before.live_glass != s.live_glass;
     let h = app.clone();
     let _ = app.run_on_main_thread(move || {

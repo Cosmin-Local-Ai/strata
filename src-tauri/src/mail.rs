@@ -103,40 +103,65 @@ pub fn summary(view: &str, query: Option<&str>, limit: usize) -> Result<Summary,
     Ok(Summary { email: l.email, unread, total, messages })
 }
 
-/// RFC 2047 encoded words (=?charset?B|Q?text?=), UTF-8 and Latin-1.
+/// RFC 2047 encoded words (=?charset?B|Q?text?=), UTF-8 and Latin-1. Neighbouring words are joined as
+/// bytes first: a long subject is often cut in the middle of a character.
 fn decode_words(s: &str) -> String {
     use base64::Engine;
     let mut out = String::new();
+    let mut utf8: Vec<u8> = vec![];
+    let flush = |out: &mut String, b: &mut Vec<u8>| { if !b.is_empty() { out.push_str(&String::from_utf8_lossy(b)); b.clear() } };
     let mut rest = s;
+    let mut after_word = false;
     while let Some(i) = rest.find("=?") {
-        let (before, after) = rest.split_at(i);
-        if !before.trim().is_empty() || out.is_empty() { out.push_str(before) }
-        let Some(end) = after[2..].find("?=").map(|e| e + 2) else { out.push_str(after); return out };
-        let parts: Vec<&str> = after[2..end].splitn(3, '?').collect();
-        if parts.len() == 3 {
-            let bytes = match parts[1].to_ascii_uppercase().as_str() {
-                "B" => base64::engine::general_purpose::STANDARD.decode(parts[2]).unwrap_or_default(),
-                _ => {
-                    let mut v = vec![];
-                    let b = parts[2].as_bytes();
-                    let mut j = 0;
-                    while j < b.len() {
-                        if b[j] == b'_' { v.push(b' ') } else if b[j] == b'=' && j + 2 < b.len() {
-                            if let Ok(x) = u8::from_str_radix(&parts[2][j + 1..j + 3], 16) { v.push(x); j += 3; continue }
-                        } else { v.push(b[j]) }
-                        j += 1;
-                    }
-                    v
-                }
-            };
-            if parts[0].to_ascii_lowercase().contains("8859") || parts[0].eq_ignore_ascii_case("windows-1252") {
-                out.extend(bytes.iter().map(|&c| c as char));
-            } else {
-                out.push_str(&String::from_utf8_lossy(&bytes));
+        // The text itself may start with "=" ("?Q?=F0…"), so the end is looked for after the encoding.
+        let word = (|| {
+            let body = &rest[i + 2..];
+            let (charset, body2) = body.split_once('?')?;
+            let (enc, text) = body2.split_once('?')?;
+            let end = text.find("?=")?;
+            (enc.len() == 1 && !charset.contains(' ')).then(|| (charset, enc, &text[..end], rest.len() - text.len() + end + 2))
+        })();
+        let Some((charset, enc, text, next)) = word else {
+            flush(&mut out, &mut utf8);
+            out.push_str(&rest[..i + 2]);
+            rest = &rest[i + 2..];
+            after_word = false;
+            continue;
+        };
+        // Blank space between two encoded words isn't part of the text.
+        if !(after_word && rest[..i].trim().is_empty()) { flush(&mut out, &mut utf8); out.push_str(&rest[..i]) }
+        let bytes = if enc.eq_ignore_ascii_case("B") { base64::engine::general_purpose::STANDARD.decode(text).unwrap_or_default() } else {
+            let b = text.as_bytes();
+            let (mut v, mut j) = (vec![], 0);
+            while j < b.len() {
+                let hex = (b[j] == b'=').then(|| text.get(j + 1..j + 3)).flatten().and_then(|h| u8::from_str_radix(h, 16).ok());
+                match hex { Some(x) => { v.push(x); j += 3 } None => { v.push(if b[j] == b'_' { b' ' } else { b[j] }); j += 1 } }
             }
-        }
-        rest = &after[end + 2..];
+            v
+        };
+        if charset.to_ascii_lowercase().contains("8859") || charset.eq_ignore_ascii_case("windows-1252") {
+            flush(&mut out, &mut utf8);
+            out.extend(bytes.iter().map(|&c| c as char));
+        } else { utf8.extend(bytes) }
+        rest = &rest[next..];
+        after_word = true;
     }
+    flush(&mut out, &mut utf8);
     out.push_str(rest);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::decode_words;
+    #[test]
+    fn subjects() {
+        assert_eq!(decode_words("=?UTF-8?Q?=F0=9F=94=8A_Make_Your_Voice_Heard?="), "🔊 Make Your Voice Heard");
+        assert_eq!(decode_words("=?utf-8?B?TWFzxIM=?= pentru Laptop"), "Masă pentru Laptop");
+        // Cut in the middle of "ă" (C4 83).
+        assert_eq!(decode_words("=?utf-8?Q?Mas=C4?= =?utf-8?Q?=83_mare?="), "Masă mare");
+        assert_eq!(decode_words("Re: =?iso-8859-1?Q?caf=E9?= now"), "Re: café now");
+        assert_eq!(decode_words("plain =? odd"), "plain =? odd");
+        assert_eq!(decode_words("Hello"), "Hello");
+    }
 }

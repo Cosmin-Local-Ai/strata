@@ -32,6 +32,8 @@ pub struct Toast {
     /// The notification's own launch argument and activation type (what a click on it in Windows does).
     pub launch: String,
     pub activation: String,
+    /// The app's own name for this notification (Electron apps need it to know which one was clicked).
+    pub tag: String,
 }
 
 /// Original values: app id → ShowBanner (None = wasn't set); sound event → its .Current file.
@@ -179,16 +181,68 @@ fn launch_of(payload: &str) -> (String, String) {
     (attr("launch"), attr("activationType"))
 }
 
+/// The app's registered click handler (a COM class), as Windows finds it: from the app's
+/// AppUserModelId key, else from its Start menu shortcut (System.AppUserModel.ToastActivatorCLSID).
+fn activator(aumid: &str) -> Option<windows::core::GUID> {
+    use windows::Win32::Foundation::PROPERTYKEY;
+    use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
+    use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreFromParsingName, GPS_DEFAULT};
+    const TOAST_ACTIVATOR: PROPERTYKEY = PROPERTYKEY { fmtid: windows::core::GUID::from_u128(0x9F4C2855_9F79_4B39_A8D0_E1D42DE1D5F3), pid: 26 };
+    let parse = |s: &str| windows::core::GUID::try_from(s.trim().trim_matches(['{', '}'])).ok();
+    if let Some(g) = crate::util::reg_string(HKEY_CURRENT_USER, &format!(r"Software\Classes\AppUserModelId\{aumid}"), "CustomActivator").and_then(|s| parse(&s)) { return Some(g) }
+    let mut folders: Vec<std::path::PathBuf> = ["APPDATA", "ProgramData"].iter().filter_map(|v| std::env::var_os(v)).map(|d| std::path::PathBuf::from(d).join(r"Microsoft\Windows\Start Menu\Programs")).collect();
+    while let Some(d) = folders.pop() {
+        for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.is_dir() { folders.push(p); continue }
+            if !p.extension().is_some_and(|x| x.eq_ignore_ascii_case("lnk")) { continue }
+            let found = unsafe {
+                SHGetPropertyStoreFromParsingName::<_, _, IPropertyStore>(&HSTRING::from(p.as_os_str()), None, GPS_DEFAULT).ok().and_then(|s| {
+                    let id = s.GetValue(&PKEY_AppUserModel_ID).ok()?.to_string();
+                    if !id.eq_ignore_ascii_case(aumid) { return None }
+                    parse(&s.GetValue(&TOAST_ACTIVATOR).ok()?.to_string())
+                })
+            };
+            if found.is_some() { return found }
+        }
+    }
+    None
+}
+
+/// Hand the click to the app's own handler: the same call Windows makes.
+fn call_activator(clsid: &windows::core::GUID, aumid: &str, args: &str) -> windows::core::Result<()> {
+    use windows::Win32::System::Com::{CoAllowSetForegroundWindow, CoCreateInstance, CLSCTX_LOCAL_SERVER};
+    use windows::Win32::UI::Notifications::INotificationActivationCallback;
+    unsafe {
+        let cb: INotificationActivationCallback = CoCreateInstance(clsid, None, CLSCTX_LOCAL_SERVER)?;
+        // The app may bring its window to the front.
+        let _ = CoAllowSetForegroundWindow(&cb, None);
+        cb.Activate(&HSTRING::from(aumid), &HSTRING::from(args), &[])
+    }
+}
+
 /// A click on a notification: what Windows does when you click it, as far as another app can.
-/// Protocol notifications open their link; an app's own argument goes to the app (packaged apps
-/// through their activation, with the argument); else the app opens.
-pub fn activate(target: &str, launch: &str, activation: &str) -> Result<(), String> {
+/// Protocol notifications open their link; otherwise the app's own click handler gets the
+/// notification's argument (or, for Electron apps such as Discord, which notification it was, so they
+/// open its conversation); packaged apps are activated with the argument; else the app opens.
+/// Returns the app's ID when its window should now come to the front.
+pub fn activate(target: &str, launch: &str, activation: &str, tag: &str) -> Result<Option<String>, String> {
     log::info!("notification click: {target} activation={activation} launch={launch}");
     let looks_uri = launch.split_once(':').is_some_and(|(s, _)| s.len() > 1 && s.chars().all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c)));
     if !launch.is_empty() && (activation.eq_ignore_ascii_case("protocol") || looks_uri) {
-        return crate::system::launch(launch, None);
+        return crate::system::launch(launch, None).map(|_| None);
     }
     let aumid = target.get(16..).filter(|_| target.len() > 16 && target[..16].eq_ignore_ascii_case("shell:AppsFolder")).map(|s| s.trim_start_matches('\\')).unwrap_or("");
+    if !aumid.is_empty() {
+        if let Some(c) = activator(aumid) {
+            let name = crate::util::reg_string(HKEY_CURRENT_USER, &format!(r"Software\Classes\CLSID\{{{c:?}}}"), "").unwrap_or_default();
+            let args = if launch.is_empty() && name.starts_with("Electron") && !tag.is_empty() { format!("type=click&tag={tag}") } else { launch.to_string() };
+            match call_activator(&c, aumid, &args) {
+                Ok(()) => { log::info!("notification handed to {aumid} ({name})"); return Ok(Some(aumid.into())) }
+                Err(e) => log::warn!("notification handler of {aumid}: {e}"),
+            }
+        }
+    }
     if !launch.is_empty() && aumid.contains('!') {
         use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_LOCAL_SERVER};
         use windows::Win32::UI::Shell::{ApplicationActivationManager, IApplicationActivationManager, AO_NONE};
@@ -196,10 +250,10 @@ pub fn activate(target: &str, launch: &str, activation: &str) -> Result<(), Stri
             CoCreateInstance::<_, IApplicationActivationManager>(&ApplicationActivationManager, None, CLSCTX_LOCAL_SERVER)
                 .and_then(|m| m.ActivateApplication(&HSTRING::from(aumid), &HSTRING::from(launch), AO_NONE))
         };
-        match r { Ok(_) => return Ok(()), Err(e) => log::warn!("activate {aumid}: {e}") }
+        match r { Ok(_) => return Ok(None), Err(e) => log::warn!("activate {aumid}: {e}") }
     }
-    if target.is_empty() { return Ok(()) }
-    crate::system::launch(target, None)
+    if target.is_empty() { return Ok(None) }
+    crate::system::launch(target, None).map(|_| (!aumid.is_empty()).then(|| aumid.to_string()))
 }
 
 fn app_name(id: &str) -> String {
@@ -243,19 +297,19 @@ pub fn start(app: AppHandle) {
             let max: i64 = c.query_row("select coalesce(max(Id), 0) from Notification", [], |r| r.get(0)).unwrap_or(0);
             let from = match last { Some(l) => l, None => { last = Some(max); continue } };
             if max <= from { continue }
-            let rows: Vec<(i64, String, Vec<u8>)> = c.prepare("select n.Id, h.PrimaryId, n.Payload from Notification n join NotificationHandler h on h.RecordId = n.HandlerId where n.Id > ?1 and n.Type = 'toast' order by n.Id")
-                .and_then(|mut st| st.query_map([from], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect())
+            let rows: Vec<(i64, String, Vec<u8>, String)> = c.prepare("select n.Id, h.PrimaryId, n.Payload, coalesce(n.Tag, '') from Notification n join NotificationHandler h on h.RecordId = n.HandlerId where n.Id > ?1 and n.Type = 'toast' order by n.Id")
+                .and_then(|mut st| st.query_map([from], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect())
                 .unwrap_or_default();
             last = Some(max);
             let mut fresh = vec![];
-            for (id, handler, payload) in rows {
+            for (id, handler, payload, tag) in rows {
                 fresh.push(handler.clone());
                 let texts = text_of(&String::from_utf8_lossy(&payload));
                 if texts.is_empty() { continue }
                 let (launch, activation) = launch_of(&String::from_utf8_lossy(&payload));
                 let toast = Toast {
                     id: format!("win-{id}"), app: app_name(&handler), target: format!(r"shell:AppsFolder\{handler}"),
-                    title: texts[0].clone(), body: texts[1..].join("\n"), source: "windows".into(), at: now_ms(), launch, activation,
+                    title: texts[0].clone(), body: texts[1..].join("\n"), source: "windows".into(), at: now_ms(), launch, activation, tag,
                 };
                 crate::toasts::push(&app, toast);
             }
@@ -359,16 +413,16 @@ pub fn history() -> Vec<Toast> {
     let mut out: Vec<Toast> = OWN.lock().unwrap().clone();
     let db = std::env::var("LOCALAPPDATA").map(|l| std::path::PathBuf::from(l).join(r"Microsoft\Windows\Notifications\wpndatabase.db")).unwrap_or_default();
     if let Ok(c) = rusqlite::Connection::open_with_flags(&db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX) {
-        let rows: Vec<(i64, String, Vec<u8>, i64)> = c.prepare("select n.Id, h.PrimaryId, n.Payload, n.ArrivalTime from Notification n join NotificationHandler h on h.RecordId = n.HandlerId where n.Type = 'toast' order by n.ArrivalTime desc limit 60")
-            .and_then(|mut st| st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect())
+        let rows: Vec<(i64, String, Vec<u8>, i64, String)> = c.prepare("select n.Id, h.PrimaryId, n.Payload, n.ArrivalTime, coalesce(n.Tag, '') from Notification n join NotificationHandler h on h.RecordId = n.HandlerId where n.Type = 'toast' order by n.ArrivalTime desc limit 60")
+            .and_then(|mut st| st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?.collect())
             .unwrap_or_default();
-        for (id, handler, payload, arrival) in rows {
+        for (id, handler, payload, arrival, tag) in rows {
             let texts = text_of(&String::from_utf8_lossy(&payload));
             if texts.is_empty() { continue }
             // FILETIME (100 ns since 1601) -> Unix ms.
             let at = (arrival / 10_000 - 11_644_473_600_000).max(0) as u64;
             let (launch, activation) = launch_of(&String::from_utf8_lossy(&payload));
-            out.push(Toast { id: format!("win-{id}"), app: app_name(&handler), target: format!(r"shell:AppsFolder\{handler}"), title: texts[0].clone(), body: texts[1..].join("\n"), source: "windows".into(), at, launch, activation });
+            out.push(Toast { id: format!("win-{id}"), app: app_name(&handler), target: format!(r"shell:AppsFolder\{handler}"), title: texts[0].clone(), body: texts[1..].join("\n"), source: "windows".into(), at, launch, activation, tag });
         }
     }
     let hidden = dismissed();

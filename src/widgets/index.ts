@@ -86,6 +86,12 @@ import { groupWindows, newWindow, running, windowsForPinned } from './apps/apps.
 import { settings } from '../lib/stores.svelte'
 import { invoke } from '@tauri-apps/api/core'
 import NoticesCard from './notices/Card.svelte'
+import AskTile from './ask/Tile.svelte'
+import AskCard from './ask/Card.svelte'
+import GifTile from './gif/Tile.svelte'
+import GifCard from './gif/Card.svelte'
+import PhoneTile from './phone/Tile.svelte'
+import PhoneCard from './phone/Card.svelte'
 import { notice } from '../lib/notice'
 import { media } from '../lib/stores.svelte'
 import { audio } from '../lib/stores.svelte'
@@ -238,7 +244,7 @@ export const widgets: WidgetDef[] = [
   { id: 'ram', name: 'RAM', category: 'system', description: 'Memory in use; click for the biggest apps.', tile: SysTile, card: SysCard, shape: 'wide' },
   { id: 'top-cpu', name: 'Top CPU', category: 'system', description: 'The app using the most CPU right now.', tile: SysTile, card: SysCard, shape: 'wide' },
   { id: 'top-ram', name: 'Top RAM', category: 'system', description: 'The app using the most memory right now.', tile: SysTile, card: SysCard, shape: 'wide' },
-  { id: 'network', name: 'Network', category: 'system', description: 'Download and upload speed with a live chart.', tile: SysTile, card: SysCard, shape: 'wide' },
+  { id: 'network', name: 'Network', category: 'system', description: 'Download and upload speed with a live chart; click for ping, data used and a speed test.', tile: SysTile, card: SysCard, shape: 'wide' },
   { id: 'storage', name: 'Storage', category: 'system', description: 'Free space on your drives, including USB.', tile: SysTile, card: SysCard, shape: 'wide' },
   { id: 'show-desktop', name: 'Show Desktop', category: 'system', description: 'Minimise everything (Win+D).', tile: ActTile, shape: 'square', click: () => { invoke('sys_action', { action: 'show-desktop' }) } },
   // With Strata notifications on: Strata's list (Windows' notifications plus Strata's own); otherwise
@@ -288,6 +294,11 @@ export const widgets: WidgetDef[] = [
   // Replaced by Start Search (apps, settings, files, web); kept so docks that have it keep working.
   { id: 'commands', name: 'Commands', category: 'apps', description: 'Replaced by Start Search.', tile: StartSearchTile, card: StartSearchCard, shape: 'square', hidden: true },
   { id: 'start-search', name: 'Start Search', category: 'apps', description: 'Search apps, settings, documents and the web, like the search in Start.', tile: StartSearchTile, card: StartSearchCard, shape: 'square' },
+  { id: 'ask', name: 'Ask', category: 'apps', description: 'Find apps and files, get sums, money and units on the spot, tell the PC what to do (“volume 30”), and ask the AI you run yourself (Basalt, llama.cpp, LM Studio, Ollama).', tile: AskTile, card: AskCard, shape: 'wide',
+    menu: (item) => [{ label: 'Small icon', action: 'small', checked: !!item.options.small }], onMenu: (item, a, ctx) => { if (a === 'small') ctx.setOptions(item, { small: !item.options.small }) } },
+  { id: 'phone', name: 'Phone', category: 'apps', description: 'Send files and text between this PC and your phone over your own network: scan a code, nothing to install.', tile: PhoneTile, card: PhoneCard, shape: 'square' },
+  { id: 'gif', name: 'GIF', category: 'media', description: 'A GIF that plays on your dock; click to search for another one.', tile: GifTile, card: GifCard, shape: 'wide',
+    menu: (item) => [{ label: 'Play only when pointed at', action: 'hover', checked: !!item.options.hoverOnly }], onMenu: (item, a, ctx) => { if (a === 'hover') ctx.setOptions(item, { hoverOnly: !item.options.hoverOnly }) } },
   { id: 'terminal', name: 'Terminal', category: 'apps', description: 'Type a command and it opens in a terminal, already running (Ctrl+Enter: as administrator).', tile: TermTile, card: TermCard, shape: 'square',
     middle: () => { invoke('terminal_run', { command: '', shell: 'powershell', admin: false, cwd: null }) } },
   { id: 'cloud-storage', name: 'Cloud Storage', category: 'office', description: 'Your cloud accounts (Google Drive, Digi Storage) in one tile; click for space and files, then open either one.', tile: CloudTile, card: CloudCard, shape: 'square' },

@@ -4,7 +4,7 @@
   // Settings window (index.html#settings), styled after macOS System Settings (brief §4.2):
   // sidebar of sections, grouped rows, an info tip on every dock setting, changes apply live.
   import { invoke } from '@tauri-apps/api/core'
-  import { AppWindow, Bell, Gamepad2, Info, Monitor, Palette, PanelBottom, PanelBottomClose as Taskbar, Sparkles } from '@lucide/svelte'
+  import { AppWindow, Bell, Gamepad2, Info, Keyboard, Monitor, Palette, PanelBottom, PanelBottomClose as Taskbar, Sparkles } from '@lucide/svelte'
   import { settings, startStores } from '../lib/stores.svelte'
   import { notesFor, renderNotes } from '../lib/changelog'
   import { ipc } from '../lib/ipc'
@@ -18,6 +18,7 @@
   const sections = [
     { id: 'dock', label: 'Dock', icon: PanelBottom },
     { id: 'appearance', label: 'Appearance', icon: Palette },
+    { id: 'shortcuts', label: 'Shortcuts', icon: Keyboard },
     { id: 'displays', label: 'Displays', icon: Monitor },
     { id: 'taskbar', label: 'Windows taskbar', icon: Taskbar },
     { id: 'glass', label: 'Glass', icon: Sparkles },
@@ -79,6 +80,10 @@
     error = ''
     try { settings.value = await invoke('settings_update', { patch }) } catch (e) { error = String(e) }
   }
+  // The Ask keys can belong to another program already (Flow Launcher and PowerToys use Alt+Space).
+  let keyOk = $state(true)
+  async function setKey(k: string) { await set({ askHotkey: k }); setTimeout(async () => (keyOk = await invoke<boolean>('ask_hotkey_ok')), 250) }
+  invoke<boolean>('ask_hotkey_ok').then((v) => (keyOk = v)).catch(() => {})
   const SIZES = [{ id: 'S', h: 48 }, { id: 'M', h: 56 }, { id: 'L', h: 64 }]
   // Minimal: a slim classic status bar (28 px, full width, flush to the edge).
   const MINIMAL = { dockHeight: 28, edgeDistance: 0, fullWidth: true, padding: 4, spacing: 4 }
@@ -195,6 +200,18 @@
             </div>
           </Row>
         </div>
+      {:else if section === 'shortcuts'}
+        <div class="group">
+          <Row label="Alt+Tab in 3D" tip="Alt+Tab shows your open windows on a 3D ring: each Tab turns it, letting go of Alt switches. Shift goes back, the mouse wheel and arrow keys work too, Esc cancels, Delete closes the window in front. Over full-screen games, and while a program that runs as administrator is in front, Windows' own Alt+Tab appears.">
+            <input type="checkbox" class="sw" checked={s.altTab} onchange={(e) => set({ altTab: e.currentTarget.checked })} />
+          </Row>
+          <Row label="Open Ask with" tip="Opens the Ask widget's search from any app, also when the widget isn't on your dock.">
+            <div class="seg">
+              {#each [['', 'Off'], ['alt+space', 'Alt+Space'], ['ctrl+alt+space', 'Ctrl+Alt+Space']] as [id, label]}<button class:on={(s.askHotkey ?? '') === id} onclick={() => setKey(id)}>{label}</button>{/each}
+            </div>
+          </Row>
+        </div>
+        {#if s.askHotkey && !keyOk}<p class="warn">Another program already uses these keys (Flow Launcher and PowerToys use Alt+Space). Change them there, or pick the other combination here.</p>{/if}
       {:else if section === 'displays'}
         <p class="note">Docks are remembered per screen. Auxiliary screens (like a case display) are off unless you turn them on.</p>
         <div class="group">
@@ -297,6 +314,7 @@
         {#if currentNotes}
           <div class="notes"><div class="nh"><strong>What's new in {version}</strong></div><div class="md">{@html renderNotes(currentNotes)}</div></div>
         {/if}
+        <button class="quit" onclick={() => invoke('restart')}>Restart Strata</button>
         <button class="quit" onclick={() => invoke('quit')}>Quit Strata</button>
       {/if}
     </main>

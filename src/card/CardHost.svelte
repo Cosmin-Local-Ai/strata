@@ -16,7 +16,9 @@
   let root: HTMLDivElement | undefined = $state()
   let gen = $state(0)
 
-  const item = $derived(open ? settings.value?.items.find((i) => i.uid === (open!.kind === 'menu' ? open!.payload?.uid : open!.uid)) : undefined)
+  // "hotkey:<widget>": opened by its keys without being on the dock.
+  const item = $derived(open ? settings.value?.items.find((i) => i.uid === (open!.kind === 'menu' ? open!.payload?.uid : open!.uid))
+    ?? (open.uid.startsWith('hotkey:') ? { uid: open.uid, widget: open.widget, options: {} } : undefined) : undefined)
   const Card = $derived(open && open.kind === 'card' ? registry[open.widget]?.card : undefined)
 
   function close() { ipc.cardClose() }

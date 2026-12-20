@@ -69,6 +69,40 @@ pub fn info() -> NetInfo {
     out
 }
 
+pub struct Lan { pub ip: std::net::Ipv4Addr, pub gateway: Option<std::net::Ipv4Addr>, pub name: String, pub wifi: bool }
+/// Real network adapters (Ethernet, Wi-Fi) that are up and have a gateway, with their IPv4 address.
+/// VPN tunnels and virtual switches are other interface types or have no gateway.
+pub fn lan_adapters() -> Vec<Lan> {
+    use windows::Win32::NetworkManagement::IpHelper::*;
+    use windows::Win32::Networking::WinSock::{AF_INET, SOCKADDR_IN};
+    let mut out = vec![];
+    unsafe {
+        let mut size = 64 * 1024u32;
+        let mut buf = vec![0u64; size as usize / 8];
+        let flags = GAA_FLAG_INCLUDE_GATEWAYS | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
+        if GetAdaptersAddresses(AF_INET.0 as u32, flags, None, Some(buf.as_mut_ptr() as _), &mut size) != 0 { return out }
+        let mut p = buf.as_ptr() as *const IP_ADAPTER_ADDRESSES_LH;
+        while !p.is_null() {
+            let a = &*p;
+            p = a.Next;
+            if a.OperStatus != windows::Win32::NetworkManagement::Ndis::IfOperStatusUp || a.FirstGatewayAddress.is_null() || !matches!(a.IfType, 6 | 71) { continue }
+            let v4 = |sa: *mut windows::Win32::Networking::WinSock::SOCKADDR| {
+                if sa.is_null() || (*sa).sa_family != AF_INET { return None }
+                let b = (*(sa as *const SOCKADDR_IN)).sin_addr.S_un.S_un_b;
+                Some(std::net::Ipv4Addr::new(b.s_b1, b.s_b2, b.s_b3, b.s_b4))
+            };
+            let mut u = a.FirstUnicastAddress;
+            while !u.is_null() {
+                if let Some(ip) = v4((*u).Address.lpSockaddr) {
+                    out.push(Lan { ip, gateway: v4((*a.FirstGatewayAddress).Address.lpSockaddr), name: a.FriendlyName.to_string().unwrap_or_default(), wifi: a.IfType == 71 });
+                }
+                u = (*u).Next;
+            }
+        }
+    }
+    out
+}
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WifiNetwork {

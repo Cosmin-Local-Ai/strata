@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.4.0 (20 Dec 2026)
+
+### New
+- **Alt+Tab in 3D** (Settings → Shortcuts, off by default): your open windows stand on a ring and each Tab turns it; letting go of Alt switches. A strip below shows previews of everything that's open. The mouse wheel, Shift+Tab and the arrow keys go back and forth, Esc cancels, Delete closes the window in front, and you can click any window or icon.
+- **Ask** widget: one box that finds apps, files (with previews), Windows settings and widgets, works out sums, units, money and the time elsewhere, shows the weather, and does what you type: "volume 30", "dark mode", "timer 10", "todo call the bank 16:00", "dock bigger". It can also ask the AI you run on your own PC (Basalt, llama.cpp, LM Studio, Ollama or any OpenAI-style server): Strata finds it, answers appear in the card, and it can carry out the same commands from plain words. Strata has no AI or server of its own, and nothing is sent to the AI until you choose it. Open it from any app with Alt+Space or Ctrl+Alt+Space (Settings → Shortcuts).
+- **Phone** widget: send photos, files and text between your phone and this PC. Scan the code with the phone's camera; there is nothing to install. It works over your own network only, with a new secret address each time, and stops by itself after 10 minutes without use. Drop files on the tile to offer them to the phone.
+- **GIF** widget: a GIF that plays on your dock. Click it to search for another, paste a link or use a file. Searches Wikimedia Commons without an account, or GIPHY with your own free key.
+- **Restart Strata**: right-click the dock or any widget (also in Settings → About).
+- **Clean temporary files** from the Storage card. Only things nothing has changed for a day and no program has open.
+- **Reorder notes**: hold a note for a moment, then drag it up or down, like projects.
+
+### Improved
+- **Flip Clock**: bigger number cards that grow with the dock, and real split-flap cards: the old half folds down and the new one lands.
+- **Network**: a bigger, smooth chart on the dock, and a new card: ping to your router and to the internet with a plain verdict on which one is slow, data used today and this week, a speed test, and this PC's address to copy.
+
+### Fixed
+- Yahoo Mail subjects that start with an emoji or special letter were garbled.
+- Recently Opened no longer lists Windows' own links (ms-screenclip and the like), and the stock tile shows the same change as its card.
+- The dock no longer hides while Windows' file picker is open.
+- komorebi arrange rules apply once, after you sign in to Windows, instead of every time one of the apps (or any browser) opens or Strata restarts.
+- Clicking a notification from Discord (and other apps built like it) goes to the app's own click handler, so it opens the conversation, and the app's window comes to the front even from the tray or another workspace.
+
 ## 0.3.4 (2 Dec 2026)
 
 ### Fixed

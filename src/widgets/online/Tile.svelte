@@ -38,7 +38,7 @@
 {:else if chart && v.series}
   <span class="t"><span class="txt"><small>{a.title}</small><strong>{v.value}</strong></span>
     <Spark values={v.series.slice(-14)} width={64} height={26} min={v.seriesFromZero === false ? undefined : 0} />
-    {#if v.delta != null}<span class="d" class:neg={v.delta < 0}>{v.delta >= 0 ? '+' : ''}{v.delta.toFixed(0)}%</span>{/if}
+    {#if v.delta != null}<span class="d" class:neg={v.delta < 0}>{v.delta >= 0 ? '+' : ''}{(Math.abs(v.delta) < 10 ? v.delta.toFixed(1) : v.delta.toFixed(0))}%</span>{/if}
   </span>
 {:else if v.limits && v.limits.length >= 2 && v.ring != null}
   <span class="t lim">
@@ -51,7 +51,7 @@
     <span class="txt"><strong>{v.value}</strong><small>{v.label ?? a.title}</small></span></span>
 {:else}
   <span class="t"><Icon size={16} /><span class="txt"><strong>{v.value}</strong><small>{v.label ?? a.title}</small></span>
-    {#if v.delta != null}<span class="d" class:neg={v.delta < 0}>{v.delta >= 0 ? '+' : ''}{v.delta.toFixed(0)}%</span>{/if}
+    {#if v.delta != null}<span class="d" class:neg={v.delta < 0}>{v.delta >= 0 ? '+' : ''}{(Math.abs(v.delta) < 10 ? v.delta.toFixed(1) : v.delta.toFixed(0))}%</span>{/if}
   </span>
 {/if}
 

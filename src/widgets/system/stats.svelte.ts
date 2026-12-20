@@ -47,9 +47,3 @@ export function rate(bps: number) {
   if (bps >= 1024) return (bps / 1024).toFixed(0) + ' KB/s'
   return bps.toFixed(0) + ' B/s'
 }
-/** SVG path for a sparkline of `v` in a w×h box. */
-export function spark(v: number[], w: number, h: number, max?: number) {
-  if (v.length < 2) return ''
-  const m = Math.max(max ?? 0, ...v, 1)
-  return v.map((x, i) => `${i ? 'L' : 'M'}${((i / (v.length - 1)) * w).toFixed(1)},${(h - (x / m) * h).toFixed(1)}`).join(' ')
-}

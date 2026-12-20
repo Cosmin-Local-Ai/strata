@@ -53,9 +53,21 @@ unsafe extern "system" fn on_event(_h: HWINEVENTHOOK, _e: u32, hwnd: HWND, id_ob
             TITLE_DIRTY.store(true, Ordering::Relaxed);
         } else {
             DIRTY.store(true, Ordering::Relaxed);
+            if _e == EVENT_SYSTEM_FOREGROUND {
+                // A dialog counts as use of the window it belongs to.
+                let root = unsafe { GetAncestor(hwnd, GA_ROOTOWNER) }.0 as i64;
+                let mut u = USED.lock().unwrap();
+                u.retain(|h| *h != root);
+                u.insert(0, root);
+                u.truncate(100);
+            }
         }
     }
 }
+
+static USED: Mutex<Vec<i64>> = Mutex::new(Vec::new());
+/// Windows in the order they were last in front, newest first (the Alt+Tab order).
+pub fn used() -> Vec<i64> { USED.lock().unwrap().clone() }
 
 /// Install hooks (main thread: it has a message loop) and start the worker.
 pub fn start(emit: impl Fn(&[AppWindow]) + Send + 'static) {

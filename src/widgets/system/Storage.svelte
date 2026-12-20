@@ -1,7 +1,7 @@
 <script lang="ts">
   // Storage card: a drive's free space up front, what fills it (top-level folders and files, sized
   // on request, kept 5 minutes), and the other drives one click away. Click an item to open it.
-  import { File, Folder, FolderOpen, HardDrive, RefreshCw, Usb } from '@lucide/svelte'
+  import { BrushCleaning, File, Folder, FolderOpen, HardDrive, RefreshCw, Usb } from '@lucide/svelte'
   import { invoke } from '@tauri-apps/api/core'
   import { listen } from '@tauri-apps/api/event'
   import { ipc } from '../../lib/ipc'
@@ -43,6 +43,14 @@
   const size = (b: number) => b >= 1024 ** 3 ? gb(b) : b >= 1024 ** 2 ? `${(b / 1024 ** 2).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`
   const share = (b: number) => { const p = (b / Math.max(1, used)) * 100; return p < 1 ? '<1%' : `${Math.round(p)}%` }
   const ago = (ms: number) => { const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? 'just now' : `${m} min ago` }
+  // Temporary files (tempclean.rs): counted when the card opens, deleted only on the button.
+  type Temp = { bytes: number; items: number; kept: number }
+  let temp = $state<Temp | null>(null), cleaning = $state(false), freed = $state<Temp | null>(null)
+  invoke<Temp>('temp_scan').then((t) => (temp = t)).catch(() => {})
+  async function clean() {
+    cleaning = true
+    try { freed = await invoke<Temp>('temp_clean'); temp = await invoke<Temp>('temp_scan') } finally { cleaning = false }
+  }
   function open(i: Item) { if (i.dir) ipc.launch(i.path); else invoke('reveal', { target: i.path }) }
 </script>
 
@@ -79,6 +87,13 @@
       </div>
     {/if}
 
+    <div class="temp">
+      <span class="fi" style="--c:#30d158"><BrushCleaning size={15} /></span>
+      <span class="nm"><strong>Temporary files</strong>
+        <small>{#if cleaning}Cleaning…{:else if freed}{freed.items ? `${size(freed.bytes)} freed` : 'Nothing could be removed'}{temp?.kept ? ` · ${temp.kept} new or in use, kept` : ''}
+          {:else if !temp}Measuring…{:else if temp.items}{size(temp.bytes)} that nothing has changed for a day{:else}Nothing old to clean{/if}</small></span>
+      <button class="clean" disabled={cleaning || !temp?.items} title="Deletes leftovers in your temp folder and Windows' own that nothing changed for a day and no program has open" onclick={clean}>Clean</button>
+    </div>
     <div class="sep"></div>
     {#if !scan && !skipped}
       <div class="ask">
@@ -133,6 +148,13 @@
   .chips button.on { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--fg); }
   .mini { width: 26px; height: 4px; border-radius: 2px; background: var(--surface-press); overflow: hidden; }
   .mini i { display: block; height: 100%; background: var(--fg-2); }
+  .temp { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 12px; background: var(--surface); }
+  .temp .nm { gap: 1px; }
+  .temp strong { font-size: 13px; font-weight: 600; }
+  .temp small { font-size: 11.5px; color: var(--fg-3); }
+  .clean { padding: 7px 16px; border-radius: 18px; background: #30d158; color: #06210d; font-size: 12.5px; font-weight: 600; flex: none; transition: filter var(--t-fast), opacity var(--t-fast); }
+  .clean:hover:not(:disabled) { filter: brightness(1.1); }
+  .clean:disabled { opacity: 0.4; }
   .sep { height: 1px; background: var(--border); }
   .ask { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 7px; padding: 8px 10px 4px; }
   .ask .big { width: 46px; height: 46px; border-radius: 13px; display: grid; place-items: center; color: #ff9f0a; background: color-mix(in srgb, #ff9f0a 14%, transparent); }

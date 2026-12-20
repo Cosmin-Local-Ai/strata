@@ -150,6 +150,6 @@
   .laps { list-style: none; margin: 0; padding: 0; max-height: 180px; overflow-y: auto; font-variant-numeric: tabular-nums; }
   .laps li { display: flex; justify-content: space-between; padding: 4px 6px; font-size: 12.5px; border-bottom: 1px solid var(--border); }
   .muted { color: var(--fg-2); font-size: 12px; margin: 0; }
-  .link { display: flex; align-items: center; gap: 5px; color: var(--fg-3); font-size: 12px; align-self: flex-start; }
+  .link { display: flex; align-items: center; gap: 5px; color: var(--fg-3); font-size: 12px; align-self: center; }
   .link:hover { color: var(--fg); }
 </style>

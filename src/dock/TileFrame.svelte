@@ -30,7 +30,7 @@
     if (def.rightClick && def.rightClick(item, ctx, el) !== true) return
     const items: MenuItem[] = [...(def.menu?.(item) ?? [])]
     if (items.length) items.push({ separator: true })
-    items.push({ label: 'Remove from dock', action: 'remove', danger: true })
+    items.push({ label: 'Remove from dock', action: 'remove', danger: true }, { separator: true }, { label: 'Restart Strata', action: 'restart' })
     ctx.openMenu(item, el, items)
   }
   function wheel(e: WheelEvent) {

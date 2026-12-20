@@ -111,6 +111,7 @@ pub fn sample(procs: bool, drives: bool) -> Stats {
     } else {
         vec![]
     };
+    super::netmeter::record(down, up);
     Stats {
         cpu: st.sys.global_cpu_usage() as f64,
         cores,

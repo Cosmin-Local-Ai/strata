@@ -4,6 +4,7 @@
   // Date, Day Number, 7 Days, Today. Ticks once a minute (seconds hand only on Analog when enabled).
   import { clock } from '../../lib/stores.svelte'
   import type { TileProps } from '../types'
+  import FlipDigit from './FlipDigit.svelte'
   import WorldMap, { DEFAULT_CITIES } from './WorldMap.svelte'
   let { item }: TileProps = $props()
   const id = $derived(item.widget)
@@ -36,7 +37,7 @@
 {#if id === 'flip-clock'}
   <span class="flip">
     {#each (hh + mm).split('') as d, i}
-      {#key d}<span class="card">{d}</span>{/key}{#if i === 1}<span class="colon">:</span>{/if}
+      <FlipDigit {d} />{#if i === 1}<span class="colon">:</span>{/if}
     {/each}
   </span>
 {:else if id === 'analog'}
@@ -58,19 +59,9 @@
 {/if}
 
 <style>
-  .flip { display: flex; align-items: center; gap: 2px; padding: 0 10px; height: 100%; }
-  .card { position: relative; display: inline-grid; place-items: center; width: 19px; height: 28px; border-radius: 5px; background: rgba(18, 18, 22, 0.72);
-          color: #fff; font: 700 18px var(--font-display); font-variant-numeric: tabular-nums;
-          animation: flip 520ms cubic-bezier(.3, 1.4, .5, 1); transform-origin: center; }
-  /* The split line of a flip card. */
-  .card::after { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: rgba(0, 0, 0, 0.35); }
-  /* A new digit falls into place from above (a flap turning over). It starts tilted, not edge-on: if the
-     webview ever skips the animation, the digit still shows. */
-  @keyframes flip {
-    from { transform: perspective(60px) rotateX(75deg); opacity: 0.35; }
-    55% { opacity: 1; }
-  }
-  .colon { font-weight: 700; padding: 0 1px; opacity: 0.7; font-size: 16px; }
+  /* Everything is a share of the tile's height (--tile), so the clock grows with the dock. */
+  .flip { --h: var(--tile, 44px); display: flex; align-items: center; gap: calc(var(--h) * 0.06); height: 100%; padding: 0 calc(var(--h) * 0.14); }
+  .colon { font: 700 calc(var(--h) * 0.44)/1 var(--font-display); padding: 0 calc(var(--h) * 0.02) calc(var(--h) * 0.06); opacity: 0.8; }
   .an { display: grid; place-items: center; width: 100%; height: 100%; }
   .face .rim { fill: var(--surface); stroke: var(--border); stroke-width: 1; }
   .face .tick { stroke: var(--fg-3); stroke-width: 1; }

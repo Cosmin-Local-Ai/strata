@@ -156,6 +156,13 @@ pub struct Settings {
     pub notify_smart: bool,
     /// Pop-ups (cards, menus, notifications): how solid their background is, 0-100 %. None = the style's own.
     pub popup_opacity: Option<u32>,
+    /// Alt+Tab shows Strata's 3D carousel instead of Windows' switcher (shell/switcher.rs).
+    pub alt_tab: bool,
+    /// Keys that open the Ask widget from any app: "" (off), "alt+space" or "ctrl+alt+space".
+    pub ask_hotkey: String,
+    /// Ask widget: address of your local AI server ("" = look for one on this PC) and its model ("" = first).
+    pub ai_url: String,
+    pub ai_model: String,
 }
 
 impl Default for Settings {
@@ -193,6 +200,10 @@ impl Default for Settings {
             notify_sound: true,
             notify_smart: true,
             popup_opacity: None,
+            alt_tab: false,
+            ask_hotkey: String::new(),
+            ai_url: String::new(),
+            ai_model: String::new(),
         }
     }
 }
